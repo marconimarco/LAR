@@ -1,0 +1,240 @@
+import React, { useState } from 'react';
+import { AlertCircle, Award, BookOpen, CheckCircle2, Sparkles } from 'lucide-react';
+import { useLar } from '../context/LarContext';
+import { ACADEMY_COURSES } from '../data/seedData';
+import { callAI } from '../services/aiService';
+import type { AcademyCourse, AcademyQuizQuestion } from '../types/lar';
+
+export const AcademyPage: React.FC = () => {
+  const { appState, isOnline, recordAcademyCompletion } = useLar();
+  const [selectedCourse, setSelectedCourse] = useState<AcademyCourse>(ACADEMY_COURSES[0]);
+  const [quizQuestions, setQuizQuestions] = useState<AcademyQuizQuestion[] | null>(null);
+  const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>({});
+  const [submittedScore, setSubmittedScore] = useState<number | null>(null);
+  const [loadingQuiz, setLoadingQuiz] = useState(false);
+  const [quizNotice, setQuizNotice] = useState<string | null>(null);
+
+  const handleSelectCourse = (course: AcademyCourse) => {
+    setSelectedCourse(course);
+    setQuizQuestions(null);
+    setSelectedAnswers({});
+    setSubmittedScore(null);
+    setQuizNotice(null);
+  };
+
+  const handleGenerateQuiz = async () => {
+    setLoadingQuiz(true);
+    setQuizNotice(null);
+    setSelectedAnswers({});
+    setSubmittedScore(null);
+
+    const result = await callAI({
+      prompt: `Argomento micro-corso L.A.R.: "${selectedCourse.title}" (tema: ${selectedCourse.topic}). Punti chiave: ${selectedCourse.keyPoints.join('; ')}. Genera ESCLUSIVAMENTE un array JSON di 2 domande a scelta multipla per formare il personale agrituristico. Ogni oggetto deve avere chiavi: question (string), options (array di 3 stringhe), correctIndex (numero 0, 1 o 2), explanation (string).`,
+      systemInstruction:
+        'Sei il formatore dell’Academy Interna L.A.R. Emilia-Romagna. Rispondi esclusivamente con un array JSON valido.',
+      isOnline,
+      responseMimeType: 'application/json',
+      fallbackGenerator: () => JSON.stringify(selectedCourse.fallbackQuiz),
+    });
+
+    try {
+      const parsed = JSON.parse(result.text) as AcademyQuizQuestion[];
+      if (Array.isArray(parsed) && parsed.length > 0 && Array.isArray(parsed[0].options)) {
+        setQuizQuestions(parsed);
+      } else {
+        setQuizQuestions(selectedCourse.fallbackQuiz);
+      }
+    } catch {
+      setQuizQuestions(selectedCourse.fallbackQuiz);
+    }
+
+    setQuizNotice(result.notice);
+    setLoadingQuiz(false);
+  };
+
+  const handleSubmitQuiz = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!quizQuestions) return;
+    let score = 0;
+    quizQuestions.forEach((q, idx) => {
+      if (selectedAnswers[idx] === q.correctIndex) score += 1;
+    });
+    setSubmittedScore(score);
+    recordAcademyCompletion(selectedCourse.id, score, quizQuestions.length);
+  };
+
+  return (
+    <div className="space-y-8">
+      <div className="border-b border-[#e4dfd5] pb-5">
+        <p className="text-xs font-medium text-[#b85d3b]">
+          Formazione Continua Staff &amp; Associati L.A.R.
+        </p>
+        <h1 className="mt-1 font-serif text-3xl font-semibold text-[#1f261e]">
+          Academy Interna · Micro-Corsi &amp; Quiz AI
+        </h1>
+        <p className="mt-1 text-sm text-[#596157]">
+          Moduli brevi su accoglienza rurale, lingue estere, sicurezza HACCP, standard ISO e igiene digitale NIS2 con verifica finale generata via AI.
+        </p>
+      </div>
+
+      <div className="grid gap-8 lg:grid-cols-12">
+        {/* Lista Micro-Corsi */}
+        <div className="space-y-3 lg:col-span-5">
+          {ACADEMY_COURSES.map((course) => {
+            const completion = appState.academyCompletions.find((c) => c.courseId === course.id);
+            const isSelected = selectedCourse.id === course.id;
+            return (
+              <button
+                key={course.id}
+                type="button"
+                onClick={() => handleSelectCourse(course)}
+                className={`w-full rounded-xl border p-4 text-left transition-colors ${
+                  isSelected
+                    ? 'border-[#2e5a27] bg-[#eef3ec]/70'
+                    : 'border-[#e4dfd5] bg-white hover:bg-[#faf8f5]'
+                }`}
+              >
+                <div className="flex items-center justify-between text-xs text-[#596157]">
+                  <span className="font-semibold text-[#b85d3b]">{course.topic}</span>
+                  <span className="font-mono tabular-nums">{course.durationMinutes} min</span>
+                </div>
+                <h2 className="mt-1 font-serif text-base font-semibold text-[#1f261e]">
+                  {course.title}
+                </h2>
+                {completion && (
+                  <p className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#2e5a27]">
+                    <Award className="h-3.5 w-3.5" />
+                    Completato ({completion.score}/{completion.total})
+                  </p>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Dettaglio Corso e Quiz AI */}
+        <div className="space-y-6 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-7">
+          <div>
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#b85d3b]">
+              <BookOpen className="h-4 w-4" />
+              <span>
+                {selectedCourse.topic} · {selectedCourse.durationMinutes} minuti
+              </span>
+            </div>
+            <h2 className="mt-1 font-serif text-2xl font-semibold text-[#1f261e]">
+              {selectedCourse.title}
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-[#596157]">
+              {selectedCourse.summary}
+            </p>
+
+            <div className="mt-4 rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-4">
+              <p className="text-xs font-semibold text-[#1f261e]">Punti chiave del modulo:</p>
+              <ul className="mt-2 list-disc space-y-1.5 pl-5 text-xs leading-relaxed text-[#596157]">
+                {selectedCourse.keyPoints.map((pt) => (
+                  <li key={pt}>{pt}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+
+          <div className="border-t border-[#e4dfd5] pt-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="font-serif text-lg font-semibold text-[#1f261e]">
+                Verifica delle competenze
+              </h3>
+              <button
+                type="button"
+                onClick={() => void handleGenerateQuiz()}
+                disabled={loadingQuiz}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#2e5a27] px-4 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] disabled:opacity-50"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {loadingQuiz ? 'Generazione quiz...' : 'Genera Quiz Interattivo con AI'}
+              </button>
+            </div>
+
+            {quizNotice && (
+              <p className="mt-3 flex items-center gap-1.5 text-xs text-[#b85d3b]">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                <span>{quizNotice}</span>
+              </p>
+            )}
+
+            {quizQuestions && (
+              <form onSubmit={handleSubmitQuiz} className="mt-5 space-y-5">
+                {quizQuestions.map((q, qIdx) => (
+                  <div
+                    key={q.question}
+                    className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-4"
+                  >
+                    <p className="text-sm font-semibold text-[#1f261e]">
+                      {qIdx + 1}. {q.question}
+                    </p>
+                    <div className="mt-3 space-y-2">
+                      {q.options.map((opt, optIdx) => {
+                        const isPicked = selectedAnswers[qIdx] === optIdx;
+                        return (
+                          <label
+                            key={opt}
+                            className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-xs transition-colors ${
+                              isPicked
+                                ? 'border-[#2e5a27] bg-[#eef3ec] font-medium text-[#1f261e]'
+                                : 'border-[#e4dfd5] bg-white text-[#596157]'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name={`q-${qIdx}`}
+                              checked={isPicked}
+                              onChange={() =>
+                                setSelectedAnswers((prev) => ({ ...prev, [qIdx]: optIdx }))
+                              }
+                              className="accent-[#2e5a27]"
+                            />
+                            <span>{opt}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+
+                    {submittedScore !== null && (
+                      <p
+                        className={`mt-3 text-xs ${
+                          selectedAnswers[qIdx] === q.correctIndex
+                            ? 'text-[#2e5a27]'
+                            : 'text-[#b85d3b]'
+                        }`}
+                      >
+                        {selectedAnswers[qIdx] === q.correctIndex
+                          ? 'Risposta esatta: '
+                          : 'Risposta corretta n. ' + (q.correctIndex + 1) + ': '}
+                        {q.explanation}
+                      </p>
+                    )}
+                  </div>
+                ))}
+
+                {submittedScore !== null ? (
+                  <div className="flex items-center gap-2 rounded-xl border border-[#2e5a27]/30 bg-[#eef3ec] p-4 text-sm font-semibold text-[#2e5a27]">
+                    <CheckCircle2 className="h-5 w-5" />
+                    <span>
+                      Punteggio registrato: {submittedScore} / {quizQuestions.length}
+                    </span>
+                  </div>
+                ) : (
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-[#b85d3b] px-5 py-2.5 text-xs font-medium text-[#faf8f5] hover:bg-[#94482c]"
+                  >
+                    Verifica risposte
+                  </button>
+                )}
+              </form>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

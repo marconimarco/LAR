@@ -1,0 +1,6 @@
+{
+  "name": "L.A.R. Smart Network",
+  "description": "Piattaforma PWA per L.A.R. – Liberi Agriturismi in Rete (Emilia-Romagna, San Giorgio di Piano, BO) con operatività offline Campagna/Cantina e controllo accessi RBAC.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

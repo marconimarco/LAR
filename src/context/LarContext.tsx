@@ -1,0 +1,2012 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { DEMO_PROFILES, INITIAL_APP_STATE } from '../data/seedData';
+import {
+  createSyncQueueItem,
+  loadActiveProfile,
+  loadAppState,
+  loadSimulatedOffline,
+  persistQueueMirrorToIndexedDB,
+  registerBackgroundSyncTag,
+  saveActiveProfile,
+  saveAppState,
+  saveSimulatedOffline,
+} from '../services/storageService';
+import type {
+  AdoptionKind,
+  Agriturismo,
+  AgriturismoStatus,
+  AuditCheckStatus,
+  BookingKind,
+  BookingRequest,
+  BookingStatus,
+  CircularDestination,
+  CircularStreamType,
+  CircularWasteEntry,
+  DamagePhotoRecord,
+  DemoProfile,
+  EncryptedDocCategory,
+  EncryptedVaultDocument,
+  EnergyReading,
+  EquipmentBooking,
+  ExchangeStatus,
+  FieldLogCategory,
+  FieldLogEntry,
+  GiftCard,
+  IctSupplierRecord,
+  IctSupplierStatus,
+  InstitutionalGuestRecord,
+  IsoAuditAiReport,
+  IsoAuditRecord,
+  IsoStandardCode,
+  LarAppState,
+  LuggageTransferRequest,
+  MaintenanceAssetCategory,
+  MaintenanceScheduleItem,
+  NetworkExchange,
+  Nis2ControlStatus,
+  Nis2IncidentRecord,
+  Nis2IncidentSeverity,
+  PrevalenceEntry,
+  PrevalenceSourceCategory,
+  QuantumRoutePlan,
+  SavedGrantDossier,
+  SecureVaultMessage,
+  ShiftArea,
+  StaffShift,
+  SurplusCategory,
+  SurplusListingType,
+  SurplusUrgencyListing,
+  SyncQueueAction,
+  SyncQueueItem,
+  TableProductOrder,
+  UserAdoption,
+} from '../types/lar';
+
+interface NewBookingInput {
+  kind?: BookingKind;
+  agriturismoId: string;
+  guestName: string;
+  guestEmail: string;
+  checkIn: string;
+  checkOut: string;
+  guestsCount: number;
+  experienceSelected: string;
+  useFidelityCashback?: boolean;
+}
+
+interface NewFieldLogInput {
+  agriturismoId: string;
+  category: FieldLogCategory;
+  title: string;
+  quantityLabel: string;
+  notes: string;
+}
+
+interface NewExchangeInput {
+  fromAgriturismo: string;
+  toAgriturismo: string;
+  product: string;
+  quantity: number;
+  unit: string;
+  estimatedValueEur: number;
+}
+
+interface NewAgriturismoInput {
+  name: string;
+  province: Agriturismo['province'];
+  municipality: string;
+  ownerName: string;
+  roomsTotal: number;
+  annualFeeEur: number;
+  pricePerNightEur: number;
+  description: string;
+}
+
+interface NewTableOrderInput {
+  agriturismoName: string;
+  tableNumber: string;
+  lotCode: string;
+  productName: string;
+  unitPriceEur: number;
+  quantity: number;
+}
+
+interface NewAdoptionInput {
+  kind: AdoptionKind;
+  agriturismoId: string;
+  adopterName: string;
+  dedication: string;
+}
+
+interface NewLuggageTransferInput {
+  fromAgriturismo: string;
+  toAgriturismo: string;
+  travelerName: string;
+  transferDate: string;
+  bagsCount: number;
+  routeName: string;
+}
+
+interface NewGiftCardInput {
+  amountEur: number;
+  recipientName: string;
+  senderName: string;
+  message: string;
+}
+
+interface NewInstitutionalRecordInput {
+  agriturismoId: string;
+  surname: string;
+  firstName: string;
+  gender: 'M' | 'F';
+  birthDate: string;
+  birthPlace: string;
+  citizenship: string;
+  documentType: 'IDENT' | 'PASSP' | 'PATEN';
+  documentNumber: string;
+  issuingAuthority: string;
+  arrivalDate: string;
+  nightsCount: number;
+  guestKindCode: '16' | '17' | '18';
+}
+
+interface NewStaffShiftInput {
+  agriturismoId: string;
+  staffName: string;
+  area: ShiftArea;
+  date: string;
+  startTime: string;
+  endTime: string;
+  notes: string;
+}
+
+interface NewPrevalenceEntryInput {
+  agriturismoId: string;
+  date: string;
+  ingredientName: string;
+  sourceCategory: PrevalenceSourceCategory;
+  supplierOrLot: string;
+  dopIgpLabel?: string;
+  quantityKg: number;
+  valueEur: number;
+}
+
+interface NewIsoAuditInput {
+  agriturismoId: string;
+  standard: IsoStandardCode;
+  reportJson: IsoAuditAiReport;
+}
+
+interface NewCircularEntryInput {
+  agriturismoId: string;
+  streamType: CircularStreamType;
+  materialLabel: string;
+  cerCode: string;
+  quantityKg: number;
+  destination: CircularDestination;
+  partnerName: string;
+}
+
+interface NewEnergyReadingInput {
+  agriturismoId: string;
+  podCode: string;
+  monthLabel: string;
+  kwhConsumed: number;
+  kwhProducedSolar: number;
+  kwhSharedCer: number;
+  billTotalEur: number;
+  peakAlert: boolean;
+  peakNote: string;
+}
+
+interface NewGrantDossierInput {
+  grantId: string;
+  grantTitle: string;
+  agriturismoId: string;
+  compatibilityPct: number;
+  estimatedGrantEur: number;
+}
+
+interface NewDamagePhotoInput {
+  agriturismoId: string;
+  eventType: DamagePhotoRecord['eventType'];
+  assetAffected: string;
+  latitude: number;
+  longitude: number;
+  gpsAccuracyLabel: string;
+  sha256Fingerprint: string;
+  photoDataUrl: string | null;
+  notes: string;
+}
+
+interface NewSurplusListingInput {
+  listingType: SurplusListingType;
+  agriturismoId: string;
+  productName: string;
+  category: SurplusCategory;
+  quantity: number;
+  unit: string;
+  expiryDate: string;
+  pickupWindow: string;
+  notes: string;
+}
+
+interface NewQuantumRouteInput {
+  depotName: string;
+  orderedStops: string[];
+  totalDistanceKm: number;
+  baselineDistanceKm: number;
+  quboEnergy: number;
+  iterations: number;
+}
+
+interface NewMaintenanceItemInput {
+  agriturismoId: string;
+  assetName: string;
+  category: MaintenanceAssetCategory;
+  dueDate: string;
+  intervalMonths: number;
+  meterReading: string;
+  notes: string;
+}
+
+interface NewEquipmentBookingInput {
+  equipmentId: string;
+  equipmentName: string;
+  ownerAgriturismoName: string;
+  borrowerAgriturismoName: string;
+  startDate: string;
+  endDate: string;
+  purpose: string;
+}
+
+interface NewIctSupplierInput {
+  name: string;
+  serviceCategory: string;
+  agriturismoScope: string;
+  criticality: 'alta' | 'media';
+  iso27001Certified: boolean;
+  mfaEnforced: boolean;
+  contactEmail: string;
+}
+
+interface NewNis2IncidentInput {
+  title: string;
+  category: Nis2IncidentRecord['category'];
+  agriturismoName: string;
+  severity: Nis2IncidentSeverity;
+}
+
+interface NewEncryptedDocInput {
+  title: string;
+  category: EncryptedDocCategory;
+  agriturismoName: string;
+  ivBase64: string;
+  ciphertextBase64: string;
+  sha256Digest: string;
+  keyFingerprint: string;
+}
+
+interface LarContextValue {
+  activeProfile: DemoProfile;
+  switchProfile: (profileId: string) => void;
+  appState: LarAppState;
+  browserOnline: boolean;
+  simulatedOffline: boolean;
+  isOnline: boolean;
+  toggleSimulatedOffline: () => void;
+  pendingSyncItems: SyncQueueItem[];
+  lastSyncAt: string | null;
+  syncNow: () => void;
+  createBooking: (input: NewBookingInput) => BookingRequest;
+  updateBookingStatus: (bookingId: string, status: BookingStatus) => void;
+  generateSmartLockPin: (bookingId: string) => { pin: string; expiresAt: string } | null;
+  createTableOrder: (input: NewTableOrderInput) => TableProductOrder;
+  createAdoption: (input: NewAdoptionInput) => UserAdoption;
+  bookFarmEvent: (eventId: string) => void;
+  createLuggageTransfer: (input: NewLuggageTransferInput) => LuggageTransferRequest;
+  issueGiftCard: (input: NewGiftCardInput) => GiftCard;
+  redeemGiftCardToFidelity: (code: string) => { ok: boolean; message: string };
+  addFieldLog: (input: NewFieldLogInput) => FieldLogEntry;
+  createExchange: (input: NewExchangeInput) => NetworkExchange;
+  advanceExchangeStatus: (exchangeId: string, status: ExchangeStatus) => void;
+  updateAgriturismoStatus: (agriturismoId: string, status: AgriturismoStatus, feePaid?: boolean) => void;
+  addAgriturismo: (input: NewAgriturismoInput) => void;
+  saveReviewReply: (reviewId: string, replyDraft: string) => void;
+  addInstitutionalRecord: (input: NewInstitutionalRecordInput) => InstitutionalGuestRecord;
+  addStaffShift: (input: NewStaffShiftInput) => StaffShift;
+  toggleStaffShiftStatus: (shiftId: string) => void;
+  recordAcademyCompletion: (courseId: string, score: number, total: number) => void;
+  addPrevalenceEntry: (input: NewPrevalenceEntryInput) => PrevalenceEntry;
+  updateIsoChecklistItem: (itemId: string, status: AuditCheckStatus, notes?: string) => void;
+  saveIsoAuditRecord: (input: NewIsoAuditInput) => IsoAuditRecord;
+  addCircularWasteEntry: (input: NewCircularEntryInput) => CircularWasteEntry;
+  updateCircularEntryStatus: (
+    entryId: string,
+    status: CircularWasteEntry['status'],
+    partnerName?: string
+  ) => void;
+  addEnergyReading: (input: NewEnergyReadingInput) => EnergyReading;
+  saveGrantDossier: (input: NewGrantDossierInput) => SavedGrantDossier;
+  addDamagePhotoRecord: (input: NewDamagePhotoInput) => DamagePhotoRecord;
+  addSurplusListing: (input: NewSurplusListingInput) => SurplusUrgencyListing;
+  updateSurplusStatus: (
+    listingId: string,
+    status: SurplusUrgencyListing['status'],
+    claimedByStructure?: string
+  ) => void;
+  saveQuantumRoutePlan: (input: NewQuantumRouteInput) => QuantumRoutePlan;
+  addMaintenanceItem: (input: NewMaintenanceItemInput) => MaintenanceScheduleItem;
+  completeMaintenanceItem: (itemId: string) => void;
+  bookSharedEquipment: (input: NewEquipmentBookingInput) => EquipmentBooking;
+  toggleEquipmentBookingStatus: (bookingId: string) => void;
+  updateNis2ChecklistStatus: (itemId: string, status: Nis2ControlStatus, notes?: string) => void;
+  updateIctSupplierStatus: (supplierId: string, status: IctSupplierStatus) => void;
+  addIctSupplier: (input: NewIctSupplierInput) => IctSupplierRecord;
+  createNis2Incident: (input: NewNis2IncidentInput) => Nis2IncidentRecord;
+  toggleNis2IncidentStep: (incidentId: string, stepId: string) => void;
+  updateNis2IncidentDraft: (
+    incidentId: string,
+    csirtDraft: string,
+    status?: Nis2IncidentRecord['status']
+  ) => void;
+  addEncryptedDocument: (input: NewEncryptedDocInput) => EncryptedVaultDocument;
+  deleteEncryptedDocument: (docId: string) => void;
+  addSecureVaultMessage: (content: string, ttlSeconds: number) => SecureVaultMessage;
+  purgeExpiredVaultMessages: () => void;
+  toggleEmergencyStep: (stepId: string) => void;
+  resetEmergencyChecklist: () => void;
+  resetDemoData: () => void;
+}
+
+const LarContext = createContext<LarContextValue | null>(null);
+
+export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [activeProfile, setActiveProfile] = useState<DemoProfile>(() => loadActiveProfile());
+  const [appState, setAppState] = useState<LarAppState>(() => loadAppState());
+  const [browserOnline, setBrowserOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [simulatedOffline, setSimulatedOffline] = useState<boolean>(() => loadSimulatedOffline());
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+
+  const isOnline = browserOnline && !simulatedOffline;
+
+  useEffect(() => {
+    saveAppState(appState);
+    void persistQueueMirrorToIndexedDB(appState.syncQueue);
+  }, [appState]);
+
+  const flushPendingQueue = useCallback(() => {
+    setAppState((prev) => {
+      const hasPending = prev.syncQueue.some((item) => item.status === 'in_coda');
+      if (!hasPending) return prev;
+      return {
+        ...prev,
+        bookings: prev.bookings.map((b) => ({ ...b, synced: true })),
+        fieldLogs: prev.fieldLogs.map((l) => ({ ...l, synced: true })),
+        exchanges: prev.exchanges.map((e) => ({ ...e, synced: true })),
+        tableOrders: prev.tableOrders.map((o) => ({ ...o, synced: true })),
+        adoptions: prev.adoptions.map((a) => ({ ...a, synced: true })),
+        luggageTransfers: prev.luggageTransfers.map((t) => ({ ...t, synced: true })),
+        giftCards: prev.giftCards.map((g) => ({ ...g, synced: true })),
+        institutionalRecords: prev.institutionalRecords.map((r) => ({ ...r, synced: true })),
+        staffShifts: prev.staffShifts.map((s) => ({ ...s, synced: true })),
+        prevalenceEntries: prev.prevalenceEntries.map((p) => ({ ...p, synced: true })),
+        isoAudits: prev.isoAudits.map((a) => ({ ...a, synced: true })),
+        circularEntries: prev.circularEntries.map((c) => ({ ...c, synced: true })),
+        energyReadings: prev.energyReadings.map((e) => ({ ...e, synced: true })),
+        grantDossiers: prev.grantDossiers.map((g) => ({ ...g, synced: true })),
+        damagePhotos: prev.damagePhotos.map((d) => ({ ...d, synced: true })),
+        surplusListings: prev.surplusListings.map((s) => ({ ...s, synced: true })),
+        quantumRoutes: prev.quantumRoutes.map((q) => ({ ...q, synced: true })),
+        maintenanceItems: prev.maintenanceItems.map((m) => ({ ...m, synced: true })),
+        equipmentBookings: prev.equipmentBookings.map((eb) => ({ ...eb, synced: true })),
+        nis2Incidents: prev.nis2Incidents.map((inc) => ({ ...inc, synced: true })),
+        encryptedDocs: prev.encryptedDocs.map((doc) => ({ ...doc, synced: true })),
+        syncQueue: prev.syncQueue.map((item) => ({ ...item, status: 'sincronizzato' })),
+      };
+    });
+    setLastSyncAt(new Date().toISOString());
+  }, []);
+
+  useEffect(() => {
+    const handleOnline = () => setBrowserOnline(true);
+    const handleOffline = () => setBrowserOnline(false);
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    const handleSwMessage = (event: MessageEvent<{ type?: string }>) => {
+      if (event.data?.type === 'LAR_SYNC_TRIGGERED') {
+        flushPendingQueue();
+      }
+    };
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    }
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+      }
+    };
+  }, [flushPendingQueue]);
+
+  useEffect(() => {
+    if (isOnline) {
+      flushPendingQueue();
+    }
+  }, [isOnline, flushPendingQueue]);
+
+  const enqueueSyncOperation = useCallback(
+    (action: SyncQueueAction, summary: string, actorName: string): SyncQueueItem => {
+      const item = createSyncQueueItem(action, summary, actorName);
+      if (!isOnline) {
+        void registerBackgroundSyncTag();
+      } else {
+        item.status = 'sincronizzato';
+      }
+      return item;
+    },
+    [isOnline]
+  );
+
+  const switchProfile = useCallback((profileId: string) => {
+    const profile = DEMO_PROFILES.find((p) => p.id === profileId);
+    if (!profile) return;
+    setActiveProfile(profile);
+    saveActiveProfile(profile.id);
+  }, []);
+
+  const toggleSimulatedOffline = useCallback(() => {
+    setSimulatedOffline((prev) => {
+      const next = !prev;
+      saveSimulatedOffline(next);
+      return next;
+    });
+  }, []);
+
+  const syncNow = useCallback(() => {
+    if (!isOnline) return;
+    void registerBackgroundSyncTag();
+    flushPendingQueue();
+  }, [isOnline, flushPendingQueue]);
+
+  const createBooking = useCallback(
+    (input: NewBookingInput): BookingRequest => {
+      const structure = appState.agriturismi.find((a) => a.id === input.agriturismoId);
+      const structureName = structure?.name ?? 'Struttura L.A.R.';
+      const kind: BookingKind = input.kind ?? 'camera';
+
+      const nights = Math.max(
+        1,
+        Math.round(
+          (new Date(input.checkOut).getTime() - new Date(input.checkIn).getTime()) /
+            (1000 * 60 * 60 * 24)
+        ) || 1
+      );
+
+      let grossTotal = 0;
+      if (kind === 'tavolo') {
+        grossTotal = input.guestsCount * 35;
+      } else if (kind === 'workation') {
+        grossTotal = nights * (structure?.workation.weekdayPriceEur ?? 90);
+      } else {
+        grossTotal = nights * (structure?.pricePerNightEur ?? 110);
+      }
+
+      const availableCashback = input.useFidelityCashback ? appState.fidelity.balanceEur : 0;
+      const cashbackUsed = Math.min(availableCashback, Math.floor(grossTotal * 0.5));
+      const finalTotal = Math.max(0, Number((grossTotal - cashbackUsed).toFixed(2)));
+      const earnedCashback = Number((finalTotal * 0.05).toFixed(2));
+
+      const newBooking: BookingRequest = {
+        id: `PRN-2026-${Math.floor(200 + Math.random() * 799)}`,
+        kind,
+        agriturismoId: input.agriturismoId,
+        agriturismoName: structureName,
+        guestName: input.guestName,
+        guestEmail: input.guestEmail,
+        checkIn: input.checkIn,
+        checkOut: kind === 'tavolo' ? input.checkIn : input.checkOut,
+        guestsCount: input.guestsCount,
+        experienceSelected: input.experienceSelected,
+        status: 'in_attesa',
+        totalEur: finalTotal,
+        cashbackUsedEur: cashbackUsed > 0 ? cashbackUsed : undefined,
+        createdAt: new Date().toISOString(),
+        synced: isOnline,
+      };
+
+      const syncEntry = enqueueSyncOperation(
+        'NUOVA_PRENOTAZIONE',
+        `Prenotazione diretta (${kind}) ${newBooking.id} presso ${structureName}`,
+        input.guestName
+      );
+
+      setAppState((prev) => {
+        const nextBalance = Number(
+          (prev.fidelity.balanceEur - cashbackUsed + earnedCashback).toFixed(2)
+        );
+        const newMovements = [...prev.fidelity.movements];
+        if (cashbackUsed > 0) {
+          newMovements.unshift({
+            id: `FID-${Date.now().toString(36)}-U`,
+            label: `Utilizzo cashback su ${newBooking.id}`,
+            amountEur: cashbackUsed,
+            kind: 'utilizzo',
+            createdAt: new Date().toISOString(),
+          });
+        }
+        newMovements.unshift({
+          id: `FID-${Date.now().toString(36)}-A`,
+          label: `Cashback 5% prenotazione diretta ${structureName}`,
+          amountEur: earnedCashback,
+          kind: 'accredito',
+          createdAt: new Date().toISOString(),
+        });
+
+        return {
+          ...prev,
+          bookings: [newBooking, ...prev.bookings],
+          fidelity: {
+            ...prev.fidelity,
+            balanceEur: nextBalance,
+            movements: newMovements,
+          },
+          syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+        };
+      });
+
+      return newBooking;
+    },
+    [appState.agriturismi, appState.fidelity.balanceEur, enqueueSyncOperation, isOnline]
+  );
+
+  const updateBookingStatus = useCallback(
+    (bookingId: string, status: BookingStatus) => {
+      const syncEntry = enqueueSyncOperation(
+        'AGGIORNAMENTO_PRENOTAZIONE',
+        `Stato prenotazione ${bookingId} aggiornato a ${status}`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        bookings: prev.bookings.map((b) =>
+          b.id === bookingId ? { ...b, status, synced: isOnline } : b
+        ),
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+  );
+
+  const generateSmartLockPin = useCallback(
+    (bookingId: string): { pin: string; expiresAt: string } | null => {
+      const pin = String(Math.floor(100000 + Math.random() * 900000));
+      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+      const syncEntry = enqueueSyncOperation(
+        'SELF_CHECKIN_PIN',
+        `Generato PIN smart-lock 24h per ${bookingId}`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        bookings: prev.bookings.map((b) =>
+          b.id === bookingId
+            ? {
+                ...b,
+                status: 'confermata',
+                smartLockPin: pin,
+                smartLockExpiresAt: expiresAt,
+                synced: isOnline,
+              }
+            : b
+        ),
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+
+      return { pin, expiresAt };
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+  );
+
+  const createTableOrder = useCallback(
+    (input: NewTableOrderInput): TableProductOrder => {
+      const totalEur = Number((input.unitPriceEur * input.quantity).toFixed(2));
+      const cashbackEarnedEur = Number((totalEur * 0.05).toFixed(2));
+      const order: TableProductOrder = {
+        id: `TAV-${Math.floor(100 + Math.random() * 899)}`,
+        agriturismoName: input.agriturismoName,
+        tableNumber: input.tableNumber,
+        lotCode: input.lotCode,
+        productName: input.productName,
+        quantity: input.quantity,
+        totalEur,
+        cashbackEarnedEur,
+        createdAt: new Date().toISOString(),
+        synced: isOnline,
+      };
+
+      const syncEntry = enqueueSyncOperation(
+        'ORDINE_TAVOLO_QR',
+        `Ordine al tavolo ${input.tableNumber}: ${input.quantity}x ${input.productName}`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        tableOrders: [order, ...prev.tableOrders],
+        fidelity: {
+          ...prev.fidelity,
+          balanceEur: Number((prev.fidelity.balanceEur + cashbackEarnedEur).toFixed(2)),
+          movements: [
+            {
+              id: `FID-${Date.now().toString(36)}`,
+              label: `Cashback 5% acquisto al tavolo (${input.productName})`,
+              amountEur: cashbackEarnedEur,
+              kind: 'accredito',
+              createdAt: new Date().toISOString(),
+            },
+            ...prev.fidelity.movements,
+          ],
+        },
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+
+      return order;
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+  );
+
+  const createAdoption = useCallback(
+    (input: NewAdoptionInput): UserAdoption => {
+      const structure = appState.agriturismi.find((a) => a.id === input.agriturismoId);
+      const contribution = input.kind === 'Alveare' ? 120 : input.kind === 'Filare' ? 90 : 75;
+      const reward =
+        input.kind === 'Alveare'
+          ? '6 vasetti di miele millefiori + visita apiario'
+          : input.kind === 'Filare'
+            ? '6 bottiglie della vendemmia + targa in vigna'
+            : '4 bottiglie olio nuovo / frutti di stagione + certificato';
+      const cashbackEarned = Number((contribution * 0.05).toFixed(2));
+
+      const adoption: UserAdoption = {
+        id: `ADO-${Date.now().toString(36).toUpperCase()}`,
+        certificateCode: `LAR-CERT-${input.kind.toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`,
+        kind: input.kind,
+        agriturismoId: input.agriturismoId,
+        agriturismoName: structure?.name ?? 'Podere San Giorgio',
+        adopterName: input.adopterName,
+        dedication: input.dedication,
+        annualContributionEur: contribution,
+        rewardIncluded: reward,
+        createdAt: new Date().toISOString(),
+        synced: isOnline,
+      };
+
+      const syncEntry = enqueueSyncOperation(
+        'ADOZIONE_RURALE',
+        `Adozione ${input.kind} presso ${adoption.agriturismoName}`,
+        input.adopterName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        adoptions: [adoption, ...prev.adoptions],
+        fidelity: {
+          ...prev.fidelity,
+          balanceEur: Number((prev.fidelity.balanceEur + cashbackEarned).toFixed(2)),
+          movements: [
+            {
+              id: `FID-${Date.now().toString(36)}`,
+              label: `Cashback 5% adozione ${input.kind}`,
+              amountEur: cashbackEarned,
+              kind: 'accredito',
+              createdAt: new Date().toISOString(),
+            },
+            ...prev.fidelity.movements,
+          ],
+        },
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+
+      return adoption;
+    },
+    [appState.agriturismi, enqueueSyncOperation, isOnline]
+  );
+
+  const bookFarmEvent = useCallback((eventId: string) => {
+    setAppState((prev) => {
+      if (prev.bookedEventIds.includes(eventId)) return prev;
+      return {
+        ...prev,
+        bookedEventIds: [...prev.bookedEventIds, eventId],
+      };
+    });
+  }, []);
+
+  const createLuggageTransfer = useCallback(
+    (input: NewLuggageTransferInput): LuggageTransferRequest => {
+      const request: LuggageTransferRequest = {
+        id: `BAG-${Math.floor(400 + Math.random() * 599)}`,
+        fromAgriturismo: input.fromAgriturismo,
+        toAgriturismo: input.toAgriturismo,
+        travelerName: input.travelerName,
+        transferDate: input.transferDate,
+        bagsCount: input.bagsCount,
+        routeName: input.routeName,
+        status: 'prenotato',
+        createdAt: new Date().toISOString(),
+        synced: isOnline,
+      };
+
+      const syncEntry = enqueueSyncOperation(
+        'TRASPORTO_BAGAGLI',
+        `Navetta bagagli ${input.fromAgriturismo} → ${input.toAgriturismo}`,
+        input.travelerName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        luggageTransfers: [request, ...prev.luggageTransfers],
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+
+      return request;
+    },
+    [enqueueSyncOperation, isOnline]
+  );
+
+  const issueGiftCard = useCallback(
+    (input: NewGiftCardInput): GiftCard => {
+      const gift: GiftCard = {
+        id: `GC-${Date.now().toString(36).toUpperCase()}`,
+        code: `LAR-ER-2026-${Math.floor(1000 + Math.random() * 8999)}`,
+        amountEur: input.amountEur,
+        remainingEur: input.amountEur,
+        recipientName: input.recipientName,
+        senderName: input.senderName,
+        message: input.message,
+        createdAt: new Date().toISOString(),
+        synced: isOnline,
+      };
+
+      const syncEntry = enqueueSyncOperation(
+        'GIFT_CARD_EMISSIONE',
+        `Emessa Gift Card € ${input.amountEur} per ${input.recipientName}`,
+        input.senderName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        giftCards: [gift, ...prev.giftCards],
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+
+      return gift;
+    },
+    [enqueueSyncOperation, isOnline]
+  );
+
+  const redeemGiftCardToFidelity = useCallback(
+    (rawCode: string): { ok: boolean; message: string } => {
+      const normalized = rawCode.trim().toUpperCase();
+      const target = appState.giftCards.find((g) => g.code.toUpperCase() === normalized);
+      if (!target) {
+        return { ok: false, message: 'Codice Gift Card non trovato nella rete L.A.R.' };
+      }
+      if (target.remainingEur <= 0) {
+        return { ok: false, message: 'Questa Gift Card è già stata interamente riscattata.' };
+      }
+
+      const credit = target.remainingEur;
+      setAppState((prev) => ({
+        ...prev,
+        giftCards: prev.giftCards.map((g) =>
+          g.id === target.id ? { ...g, remainingEur: 0 } : g
+        ),
+        fidelity: {
+          ...prev.fidelity,
+          balanceEur: Number((prev.fidelity.balanceEur + credit).toFixed(2)),
+          movements: [
+            {
+              id: `FID-${Date.now().toString(36)}`,
+              label: `Riscatto Gift Card ${target.code}`,
+              amountEur: credit,
+              kind: 'accredito',
+              createdAt: new Date().toISOString(),
+            },
+            ...prev.fidelity.movements,
+          ],
+        },
+      }));
+
+      return {
+        ok: true,
+        message: `Accreditati € ${credit.toFixed(2)} sul tuo Passaporto Fidelity L.A.R.`,
+      };
+    },
+    [appState.giftCards]
+  );
+
+  const addFieldLog = useCallback(
+    (input: NewFieldLogInput): FieldLogEntry => {
+      const structure = appState.agriturismi.find((a) => a.id === input.agriturismoId);
+      const entry: FieldLogEntry = {
+        id: `LOG-${Math.floor(900 + Math.random() * 899)}`,
+        agriturismoId: input.agriturismoId,
+        agriturismoName: structure?.name ?? 'Podere San Giorgio',
+        authorName: activeProfile.fullName,
+        authorRole: activeProfile.role,
+        category: input.category,
+        title: input.title,
+        quantityLabel: input.quantityLabel,
+        notes: input.notes,
+        timestamp: new Date().toISOString(),
+        synced: isOnline,
+      };
+
+      const syncEntry = enqueueSyncOperation(
+        'REGISTRO_CAMPO_CANTINA',
+        `${input.category.toUpperCase()}: ${input.title}`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        fieldLogs: [entry, ...prev.fieldLogs],
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+
+      return entry;
+    },
+    [activeProfile.fullName, activeProfile.role, appState.agriturismi, enqueueSyncOperation, isOnline]
+  );
+
+  const createExchange = useCallback(
+    (input: NewExchangeInput): NetworkExchange => {
+      const entry: NetworkExchange = {
+        id: `SCB-${Math.floor(420 + Math.random() * 570)}`,
+        fromAgriturismo: input.fromAgriturismo,
+        toAgriturismo: input.toAgriturismo,
+        product: input.product,
+        quantity: input.quantity,
+        unit: input.unit,
+        estimatedValueEur: input.estimatedValueEur,
+        status: 'richiesto',
+        requestedAt: new Date().toISOString(),
+        synced: isOnline,
+      };
+
+      const syncEntry = enqueueSyncOperation(
+        'SCAMBIO_FILIERA',
+        `Scambio ${input.product} (${input.quantity} ${input.unit})`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        exchanges: [entry, ...prev.exchanges],
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+
+      return entry;
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+  );
+
+  const advanceExchangeStatus = useCallback(
+    (exchangeId: string, status: ExchangeStatus) => {
+      const syncEntry = enqueueSyncOperation(
+        'SCAMBIO_FILIERA',
+        `Aggiornamento scambio ${exchangeId} a ${status}`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        exchanges: prev.exchanges.map((ex) =>
+          ex.id === exchangeId ? { ...ex, status, synced: isOnline } : ex
+        ),
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+  );
+
+  const updateAgriturismoStatus = useCallback(
+    (agriturismoId: string, status: AgriturismoStatus, feePaid?: boolean) => {
+      const syncEntry = enqueueSyncOperation(
+        'AGGIORNAMENTO_STRUTTURA',
+        `Aggiornamento socio ${agriturismoId} (${status})`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        agriturismi: prev.agriturismi.map((a) =>
+          a.id === agriturismoId
+            ? { ...a, status, feePaid: feePaid !== undefined ? feePaid : a.feePaid }
+            : a
+        ),
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+  );
+
+  const addAgriturismo = useCallback(
+    (input: NewAgriturismoInput) => {
+      const newStructure: Agriturismo = {
+        id: `agri-${Date.now().toString(36)}`,
+        name: input.name,
+        province: input.province,
+        municipality: input.municipality,
+        ownerName: input.ownerName,
+        roomsTotal: input.roomsTotal,
+        roomsOccupied: 0,
+        status: 'attivo',
+        annualFeeEur: input.annualFeeEur,
+        feePaid: true,
+        monthlyRevenueEur: 0,
+        certifications: ['Aderente L.A.R. Emilia-Romagna'],
+        specialties: ['Produzione agricola territoriale'],
+        experiences: ['Accoglienza rurale e degustazione'],
+        allergenOptions: ['Su richiesta in struttura'],
+        pricePerNightEur: input.pricePerNightEur,
+        tableBookingAvailable: true,
+        ebikeCharging: false,
+        luggageTransferHub: false,
+        workation: {
+          enabled: false,
+          downloadMbps: 50,
+          uploadMbps: 15,
+          pingMs: 25,
+          vineyardDesks: 2,
+          weekdayPriceEur: Math.max(70, input.pricePerNightEur - 20),
+          quietZoneLabel: 'Sala rurale',
+        },
+        description: input.description,
+        imageUrl: null,
+      };
+
+      const syncEntry = enqueueSyncOperation(
+        'AGGIORNAMENTO_STRUTTURA',
+        `Nuova adesione struttura ${input.name}`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        agriturismi: [newStructure, ...prev.agriturismi],
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+  );
+
+  const saveReviewReply = useCallback((reviewId: string, replyDraft: string) => {
+    setAppState((prev) => ({
+      ...prev,
+      reviews: prev.reviews.map((rev) =>
+        rev.id === reviewId ? { ...rev, replyDraft } : rev
+      ),
+    }));
+  }, []);
+
+  const addInstitutionalRecord = useCallback(
+    (input: NewInstitutionalRecordInput): InstitutionalGuestRecord => {
+      const structure = appState.agriturismi.find((a) => a.id === input.agriturismoId);
+      const record: InstitutionalGuestRecord = {
+        id: `IST-${Math.floor(910 + Math.random() * 889)}`,
+        agriturismoId: input.agriturismoId,
+        agriturismoName: structure?.name ?? 'Podere San Giorgio',
+        istatStructureCode: `${structure?.province ?? 'BO'}054-LAR-001`,
+        surname: input.surname.trim().toUpperCase(),
+        firstName: input.firstName.trim().toUpperCase(),
+        gender: input.gender,
+        birthDate: input.birthDate,
+        birthPlace: input.birthPlace.trim().toUpperCase(),
+        citizenship: input.citizenship.trim().toUpperCase(),
+        documentType: input.documentType,
+        documentNumber: input.documentNumber.trim().toUpperCase(),
+        issuingAuthority: input.issuingAuthority.trim().toUpperCase(),
+        arrivalDate: input.arrivalDate,
+        nightsCount: input.nightsCount,
+        guestKindCode: input.guestKindCode,
+        createdAt: new Date().toISOString(),
+        synced: isOnline,
+      };
+
+      const syncEntry = enqueueSyncOperation(
+        'CHECKIN_ISTITUZIONALE',
+        `Schedina Questura/ISTAT ${record.surname} ${record.firstName}`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        institutionalRecords: [record, ...prev.institutionalRecords],
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+
+      return record;
+    },
+    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline]
+  );
+
+  const addStaffShift = useCallback(
+    (input: NewStaffShiftInput): StaffShift => {
+      const shift: StaffShift = {
+        id: `TRN-${Math.floor(10 + Math.random() * 89)}`,
+        agriturismoId: input.agriturismoId,
+        staffName: input.staffName.trim(),
+        area: input.area,
+        date: input.date,
+        startTime: input.startTime,
+        endTime: input.endTime,
+        notes: input.notes.trim(),
+        status: 'programmato',
+        synced: isOnline,
+      };
+
+      const syncEntry = enqueueSyncOperation(
+        'TURNO_STAFF',
+        `Turno ${shift.area} · ${shift.staffName} (${shift.date})`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        staffShifts: [shift, ...prev.staffShifts],
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+
+      return shift;
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+  );
+
+  const toggleStaffShiftStatus = useCallback(
+    (shiftId: string) => {
+      const syncEntry = enqueueSyncOperation(
+        'TURNO_STAFF',
+        `Aggiornamento stato turno ${shiftId}`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        staffShifts: prev.staffShifts.map((s) =>
+          s.id === shiftId
+            ? {
+                ...s,
+                status: s.status === 'programmato' ? 'completato' : 'programmato',
+                synced: isOnline,
+              }
+            : s
+        ),
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+  );
+
+  const recordAcademyCompletion = useCallback(
+    (courseId: string, score: number, total: number) => {
+      const syncEntry = enqueueSyncOperation(
+        'ACADEMY_QUIZ',
+        `Completato modulo Academy ${courseId} (${score}/${total})`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        academyCompletions: [
+          {
+            courseId,
+            score,
+            total,
+            completedAt: new Date().toISOString(),
+          },
+          ...prev.academyCompletions.filter((c) => c.courseId !== courseId),
+        ],
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+  );
+
+  const addPrevalenceEntry = useCallback(
+    (input: NewPrevalenceEntryInput): PrevalenceEntry => {
+      const structure = appState.agriturismi.find((a) => a.id === input.agriturismoId);
+      const structureName = structure?.name ?? 'Podere San Giorgio';
+      const entry: PrevalenceEntry = {
+        id: `PRV-${Math.floor(200 + Math.random() * 799)}`,
+        agriturismoId: input.agriturismoId,
+        agriturismoName: structureName,
+        date: input.date,
+        ingredientName: input.ingredientName.trim(),
+        sourceCategory: input.sourceCategory,
+        supplierOrLot: input.supplierOrLot.trim(),
+        dopIgpLabel: input.dopIgpLabel?.trim() || undefined,
+        quantityKg: input.quantityKg,
+        valueEur: input.valueEur,
+        synced: isOnline,
+      };
+
+      const syncEntry = enqueueSyncOperation(
+        'REGISTRO_PREVALENZA',
+        `Prevalenza ${entry.sourceCategory}: ${entry.ingredientName} (€ ${entry.valueEur})`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        prevalenceEntries: [entry, ...prev.prevalenceEntries],
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+
+      return entry;
+    },
+    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline]
+  );
+
+  const updateIsoChecklistItem = useCallback(
+    (itemId: string, status: AuditCheckStatus, notes?: string) => {
+      setAppState((prev) => ({
+        ...prev,
+        isoChecklist: prev.isoChecklist.map((item) =>
+          item.id === itemId
+            ? {
+                ...item,
+                status,
+                notes: notes !== undefined ? notes : item.notes,
+              }
+            : item
+        ),
+      }));
+    },
+    []
+  );
+
+  const saveIsoAuditRecord = useCallback(
+    (input: NewIsoAuditInput): IsoAuditRecord => {
+      const structure = appState.agriturismi.find((a) => a.id === input.agriturismoId);
+      const structureName = structure?.name ?? 'Podere San Giorgio';
+      const record: IsoAuditRecord = {
+        id: `AUD-${Math.floor(100 + Math.random() * 899)}`,
+        agriturismoId: input.agriturismoId,
+        agriturismoName: structureName,
+        standard: input.standard,
+        scorePct: input.reportJson.complianceScorePct,
+        readinessLabel: input.reportJson.certificationReadiness,
+        auditedAt: new Date().toISOString(),
+        auditorName: activeProfile.fullName,
+        reportJson: input.reportJson,
+        synced: isOnline,
+      };
+
+      const syncEntry = enqueueSyncOperation(
+        'AUDIT_ISO_RETE',
+        `Audit ${input.standard.replace('_', ' ')} (${record.scorePct}%) · ${structureName}`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        isoAudits: [record, ...prev.isoAudits],
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+
+      return record;
+    },
+    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline]
+  );
+
+  const addCircularWasteEntry = useCallback(
+    (input: NewCircularEntryInput): CircularWasteEntry => {
+      const structure = appState.agriturismi.find((a) => a.id === input.agriturismoId);
+      const structureName = structure?.name ?? 'Podere San Giorgio';
+      const co2Factor =
+        input.streamType === 'olio_esausto'
+          ? 2.4
+          : input.streamType === 'scarti_organici' || input.streamType === 'vinacce_fecce'
+            ? 0.55
+            : 0.65;
+      const co2SavedKg = Math.max(1, Math.round(input.quantityKg * co2Factor));
+      const isoPoints = Math.min(
+        25,
+        Math.max(
+          4,
+          Math.round(input.quantityKg / 18) + (input.destination === 'scambio_socio_lar' ? 4 : 2)
+        )
+      );
+
+      const entry: CircularWasteEntry = {
+        id: `CIR-${Math.floor(600 + Math.random() * 399)}`,
+        agriturismoId: input.agriturismoId,
+        agriturismoName: structureName,
+        streamType: input.streamType,
+        materialLabel: input.materialLabel.trim(),
+        cerCode: input.cerCode.trim(),
+        quantityKg: input.quantityKg,
+        destination: input.destination,
+        partnerName: input.partnerName.trim(),
+        co2SavedKg,
+        iso21401ContributionPoints: isoPoints,
+        recordedAt: new Date().toISOString(),
+        status: input.destination === 'scambio_socio_lar' ? 'disponibile' : 'conferito',
+        synced: isOnline,
+      };
+
+      const syncEntry = enqueueSyncOperation(
+        'ECONOMIA_CIRCOLARE',
+        `Conferimento circolare ${entry.materialLabel} (${entry.quantityKg} kg)`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        circularEntries: [entry, ...prev.circularEntries],
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+
+      return entry;
+    },
+    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline]
+  );
+
+  const updateCircularEntryStatus = useCallback(
+    (entryId: string, status: CircularWasteEntry['status'], partnerName?: string) => {
+      const syncEntry = enqueueSyncOperation(
+        'ECONOMIA_CIRCOLARE',
+        `Aggiornamento flusso circolare ${entryId} → ${status}`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        circularEntries: prev.circularEntries.map((item) =>
+          item.id === entryId
+            ? {
+                ...item,
+                status,
+                partnerName: partnerName !== undefined ? partnerName : item.partnerName,
+                synced: isOnline,
+              }
+            : item
+        ),
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+  );
+
+  const addEnergyReading = useCallback(
+    (input: NewEnergyReadingInput): EnergyReading => {
+      const structure = appState.agriturismi.find((a) => a.id === input.agriturismoId);
+      const structureName = structure?.name ?? 'Podere San Giorgio';
+      const entry: EnergyReading = {
+        id: `ENR-${Math.floor(300 + Math.random() * 699)}`,
+        agriturismoId: input.agriturismoId,
+        agriturismoName: structureName,
+        podCode: input.podCode.trim().toUpperCase(),
+        monthLabel: input.monthLabel.trim(),
+        kwhConsumed: input.kwhConsumed,
+        kwhProducedSolar: input.kwhProducedSolar,
+        kwhSharedCer: input.kwhSharedCer,
+        billTotalEur: input.billTotalEur,
+        peakAlert: input.peakAlert,
+        peakNote: input.peakNote.trim(),
+        recordedAt: new Date().toISOString(),
+        synced: isOnline,
+      };
+
+      const syncEntry = enqueueSyncOperation(
+        'SMART_ENERGY_CER',
+        `Lettura energia ${entry.monthLabel} · ${structureName} (${entry.kwhSharedCer} kWh CER)`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        energyReadings: [entry, ...prev.energyReadings],
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+
+      return entry;
+    },
+    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline]
+  );
+
+  const saveGrantDossier = useCallback(
+    (input: NewGrantDossierInput): SavedGrantDossier => {
+      const structure = appState.agriturismi.find((a) => a.id === input.agriturismoId);
+      const structureName = structure?.name ?? 'Podere San Giorgio';
+      const dossier: SavedGrantDossier = {
+        id: `FAS-${Math.floor(100 + Math.random() * 899)}`,
+        grantId: input.grantId,
+        grantTitle: input.grantTitle,
+        agriturismoId: input.agriturismoId,
+        agriturismoName: structureName,
+        compatibilityPct: input.compatibilityPct,
+        estimatedGrantEur: input.estimatedGrantEur,
+        status: 'in_preparazione',
+        createdAt: new Date().toISOString(),
+        synced: isOnline,
+      };
+
+      const syncEntry = enqueueSyncOperation(
+        'BANDO_FINANZA',
+        `Fascicolo bando ${input.grantId} · ${structureName}`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        grantDossiers: [
+          dossier,
+          ...prev.grantDossiers.filter(
+            (d) => !(d.grantId === input.grantId && d.agriturismoId === input.agriturismoId)
+          ),
+        ],
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+
+      return dossier;
+    },
+    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline]
+  );
+
+  const addDamagePhotoRecord = useCallback(
+    (input: NewDamagePhotoInput): DamagePhotoRecord => {
+      const structure = appState.agriturismi.find((a) => a.id === input.agriturismoId);
+      const structureName = structure?.name ?? 'Podere San Giorgio';
+      const now = new Date();
+      const record: DamagePhotoRecord = {
+        id: `DMG-${Math.floor(710 + Math.random() * 289)}`,
+        agriturismoId: input.agriturismoId,
+        agriturismoName: structureName,
+        eventType: input.eventType,
+        assetAffected: input.assetAffected.trim(),
+        latitude: input.latitude,
+        longitude: input.longitude,
+        gpsAccuracyLabel: input.gpsAccuracyLabel,
+        capturedAt: now.toISOString(),
+        timestampDisplay: `${now.toLocaleDateString('it-IT')} ${now.toLocaleTimeString('it-IT')} CET`,
+        sha256Fingerprint: input.sha256Fingerprint,
+        photoDataUrl: input.photoDataUrl,
+        notes: input.notes.trim(),
+        authorName: activeProfile.fullName,
+        synced: isOnline,
+      };
+
+      const syncEntry = enqueueSyncOperation(
+        'DANNO_METEO_ARPAE',
+        `Perizia fotografica ${record.eventType} · ${structureName}`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        damagePhotos: [record, ...prev.damagePhotos],
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+
+      return record;
+    },
+    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline]
+  );
+
+  const addSurplusListing = useCallback(
+    (input: NewSurplusListingInput): SurplusUrgencyListing => {
+      const structure = appState.agriturismi.find((a) => a.id === input.agriturismoId);
+      const listing: SurplusUrgencyListing = {
+        id: `ECC-${Math.floor(310 + Math.random() * 689)}`,
+        listingType: input.listingType,
+        agriturismoId: input.agriturismoId,
+        agriturismoName: structure?.name ?? 'Podere San Giorgio',
+        province: structure?.province ?? 'BO',
+        productName: input.productName.trim(),
+        category: input.category,
+        quantity: input.quantity,
+        unit: input.unit.trim(),
+        expiryDate: input.expiryDate,
+        pickupWindow: input.pickupWindow.trim(),
+        notes: input.notes.trim(),
+        status: 'aperto',
+        createdAt: new Date().toISOString(),
+        synced: isOnline,
+      };
+
+      const syncEntry = enqueueSyncOperation(
+        'MAGAZZINO_ECCEDENZE',
+        `${listing.listingType.toUpperCase()}: ${listing.productName} (${listing.quantity} ${listing.unit})`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        surplusListings: [listing, ...prev.surplusListings],
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+
+      return listing;
+    },
+    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline]
+  );
+
+  const updateSurplusStatus = useCallback(
+    (
+      listingId: string,
+      status: SurplusUrgencyListing['status'],
+      claimedByStructure?: string
+    ) => {
+      const syncEntry = enqueueSyncOperation(
+        'MAGAZZINO_ECCEDENZE',
+        `Aggiornamento annuncio ${listingId} → ${status}`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        surplusListings: prev.surplusListings.map((item) =>
+          item.id === listingId
+            ? {
+                ...item,
+                status,
+                claimedByStructure:
+                  claimedByStructure !== undefined ? claimedByStructure : item.claimedByStructure,
+                synced: isOnline,
+              }
+            : item
+        ),
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+  );
+
+  const saveQuantumRoutePlan = useCallback(
+    (input: NewQuantumRouteInput): QuantumRoutePlan => {
+      const plan: QuantumRoutePlan = {
+        id: `QBO-${Math.floor(100 + Math.random() * 899)}`,
+        depotName: input.depotName,
+        orderedStops: input.orderedStops,
+        totalDistanceKm: input.totalDistanceKm,
+        baselineDistanceKm: input.baselineDistanceKm,
+        quboEnergy: input.quboEnergy,
+        iterations: input.iterations,
+        createdAt: new Date().toISOString(),
+        synced: isOnline,
+      };
+
+      const syncEntry = enqueueSyncOperation(
+        'PERCORSO_QUANTUM',
+        `Percorso QUBO ${plan.id}: ${plan.totalDistanceKm} km (${plan.orderedStops.length} tappe)`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        quantumRoutes: [plan, ...prev.quantumRoutes],
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+
+      return plan;
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+  );
+
+  const addMaintenanceItem = useCallback(
+    (input: NewMaintenanceItemInput): MaintenanceScheduleItem => {
+      const structure = appState.agriturismi.find((a) => a.id === input.agriturismoId);
+      const item: MaintenanceScheduleItem = {
+        id: `MNT-${Math.floor(200 + Math.random() * 799)}`,
+        agriturismoId: input.agriturismoId,
+        agriturismoName: structure?.name ?? 'Podere San Giorgio',
+        assetName: input.assetName.trim(),
+        category: input.category,
+        dueDate: input.dueDate,
+        intervalMonths: input.intervalMonths,
+        meterReading: input.meterReading.trim(),
+        lastCompletedAt: new Date().toISOString().slice(0, 10),
+        notes: input.notes.trim(),
+        synced: isOnline,
+      };
+
+      const syncEntry = enqueueSyncOperation(
+        'SHARING_ATTREZZATURE',
+        `Nuova scadenza manutenzione: ${item.assetName}`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        maintenanceItems: [item, ...prev.maintenanceItems],
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+
+      return item;
+    },
+    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline]
+  );
+
+  const completeMaintenanceItem = useCallback(
+    (itemId: string) => {
+      const syncEntry = enqueueSyncOperation(
+        'SHARING_ATTREZZATURE',
+        `Manutenzione completata ${itemId}`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        maintenanceItems: prev.maintenanceItems.map((m) => {
+          if (m.id !== itemId) return m;
+          const nextDue = new Date();
+          nextDue.setMonth(nextDue.getMonth() + m.intervalMonths);
+          return {
+            ...m,
+            lastCompletedAt: new Date().toISOString().slice(0, 10),
+            dueDate: nextDue.toISOString().slice(0, 10),
+            synced: isOnline,
+          };
+        }),
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+  );
+
+  const bookSharedEquipment = useCallback(
+    (input: NewEquipmentBookingInput): EquipmentBooking => {
+      const booking: EquipmentBooking = {
+        id: `EQB-${Math.floor(410 + Math.random() * 589)}`,
+        equipmentId: input.equipmentId,
+        equipmentName: input.equipmentName,
+        ownerAgriturismoName: input.ownerAgriturismoName,
+        borrowerAgriturismoName: input.borrowerAgriturismoName,
+        startDate: input.startDate,
+        endDate: input.endDate,
+        purpose: input.purpose.trim(),
+        status: 'prenotata',
+        createdAt: new Date().toISOString(),
+        synced: isOnline,
+      };
+
+      const syncEntry = enqueueSyncOperation(
+        'SHARING_ATTREZZATURE',
+        `Prenotazione attrezzatura: ${booking.equipmentName} (${booking.startDate})`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        equipmentBookings: [booking, ...prev.equipmentBookings],
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+
+      return booking;
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+  );
+
+  const toggleEquipmentBookingStatus = useCallback(
+    (bookingId: string) => {
+      const syncEntry = enqueueSyncOperation(
+        'SHARING_ATTREZZATURE',
+        `Aggiornamento prestito attrezzatura ${bookingId}`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        equipmentBookings: prev.equipmentBookings.map((eb) =>
+          eb.id === bookingId
+            ? {
+                ...eb,
+                status: eb.status === 'prenotata' ? 'restituita' : 'prenotata',
+                synced: isOnline,
+              }
+            : eb
+        ),
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+  );
+
+  const updateNis2ChecklistStatus = useCallback(
+    (itemId: string, status: Nis2ControlStatus, notes?: string) => {
+      const syncEntry = enqueueSyncOperation(
+        'NIS2_SICUREZZA_INCIDENT',
+        `Checklist NIS2 ${itemId} → ${status}`,
+        activeProfile.fullName
+      );
+      setAppState((prev) => ({
+        ...prev,
+        nis2Checklist: prev.nis2Checklist.map((item) =>
+          item.id === itemId
+            ? { ...item, status, notes: notes !== undefined ? notes : item.notes }
+            : item
+        ),
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+  );
+
+  const updateIctSupplierStatus = useCallback(
+    (supplierId: string, status: IctSupplierStatus) => {
+      const syncEntry = enqueueSyncOperation(
+        'NIS2_SICUREZZA_INCIDENT',
+        `Stato fornitore ICT ${supplierId} → ${status}`,
+        activeProfile.fullName
+      );
+      setAppState((prev) => ({
+        ...prev,
+        ictSuppliers: prev.ictSuppliers.map((s) =>
+          s.id === supplierId
+            ? { ...s, status, lastAuditDate: new Date().toISOString().slice(0, 10) }
+            : s
+        ),
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+  );
+
+  const addIctSupplier = useCallback(
+    (input: NewIctSupplierInput): IctSupplierRecord => {
+      const supplier: IctSupplierRecord = {
+        id: `SUP-${Math.floor(10 + Math.random() * 89)}`,
+        name: input.name.trim(),
+        serviceCategory: input.serviceCategory.trim(),
+        agriturismoScope: input.agriturismoScope.trim(),
+        criticality: input.criticality,
+        iso27001Certified: input.iso27001Certified,
+        mfaEnforced: input.mfaEnforced,
+        lastAuditDate: new Date().toISOString().slice(0, 10),
+        status: input.mfaEnforced && input.iso27001Certified ? 'operativo' : 'attenzione',
+        contactEmail: input.contactEmail.trim(),
+      };
+      const syncEntry = enqueueSyncOperation(
+        'NIS2_SICUREZZA_INCIDENT',
+        `Nuovo fornitore ICT censito: ${supplier.name}`,
+        activeProfile.fullName
+      );
+      setAppState((prev) => ({
+        ...prev,
+        ictSuppliers: [supplier, ...prev.ictSuppliers],
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+      return supplier;
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+  );
+
+  const createNis2Incident = useCallback(
+    (input: NewNis2IncidentInput): Nis2IncidentRecord => {
+      const incident: Nis2IncidentRecord = {
+        id: `INC-NIS2-${Math.floor(10 + Math.random() * 89)}`,
+        title: input.title.trim(),
+        category: input.category,
+        agriturismoName: input.agriturismoName,
+        severity: input.severity,
+        detectedAt: new Date().toISOString(),
+        completedSteps: [],
+        csirtDraft: '',
+        status: 'aperto',
+        synced: isOnline,
+      };
+      const syncEntry = enqueueSyncOperation(
+        'NIS2_SICUREZZA_INCIDENT',
+        `Aperto incidente NIS2 ${incident.id} (${incident.severity})`,
+        activeProfile.fullName
+      );
+      setAppState((prev) => ({
+        ...prev,
+        nis2Incidents: [incident, ...prev.nis2Incidents],
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+      return incident;
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+  );
+
+  const toggleNis2IncidentStep = useCallback((incidentId: string, stepId: string) => {
+    setAppState((prev) => ({
+      ...prev,
+      nis2Incidents: prev.nis2Incidents.map((inc) => {
+        if (inc.id !== incidentId) return inc;
+        const exists = inc.completedSteps.includes(stepId);
+        const completedSteps = exists
+          ? inc.completedSteps.filter((s) => s !== stepId)
+          : [...inc.completedSteps, stepId];
+        return { ...inc, completedSteps };
+      }),
+    }));
+  }, []);
+
+  const updateNis2IncidentDraft = useCallback(
+    (incidentId: string, csirtDraft: string, status?: Nis2IncidentRecord['status']) => {
+      const syncEntry = enqueueSyncOperation(
+        'NIS2_SICUREZZA_INCIDENT',
+        `Aggiornamento notifica CSIRT ${incidentId}${status ? ` (${status})` : ''}`,
+        activeProfile.fullName
+      );
+      const nowIso = new Date().toISOString();
+      setAppState((prev) => ({
+        ...prev,
+        nis2Incidents: prev.nis2Incidents.map((inc) => {
+          if (inc.id !== incidentId) return inc;
+          const nextStatus = status ?? inc.status;
+          return {
+            ...inc,
+            csirtDraft,
+            status: nextStatus,
+            earlyWarningSentAt:
+              nextStatus === 'allerta_24h_inviata' && !inc.earlyWarningSentAt
+                ? nowIso
+                : inc.earlyWarningSentAt,
+            fullReportSentAt:
+              nextStatus === 'notifica_72h_completata' && !inc.fullReportSentAt
+                ? nowIso
+                : inc.fullReportSentAt,
+            synced: isOnline,
+          };
+        }),
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+  );
+
+  const addEncryptedDocument = useCallback(
+    (input: NewEncryptedDocInput): EncryptedVaultDocument => {
+      const doc: EncryptedVaultDocument = {
+        id: `E2E-${Math.floor(100 + Math.random() * 899)}`,
+        title: input.title.trim(),
+        category: input.category,
+        agriturismoName: input.agriturismoName,
+        algorithm: 'AES-GCM-256',
+        pqcHybridMode: 'ECDH-P256 + Mock ML-KEM-768 / ML-DSA-65',
+        ivBase64: input.ivBase64,
+        ciphertextBase64: input.ciphertextBase64,
+        sha256Digest: input.sha256Digest,
+        keyFingerprint: input.keyFingerprint,
+        createdBy: activeProfile.fullName,
+        createdAt: new Date().toISOString(),
+        synced: isOnline,
+      };
+      const syncEntry = enqueueSyncOperation(
+        'CRYPTO_E2E_DOCUMENTO',
+        `Documento cifrato AES-GCM-256: ${doc.title}`,
+        activeProfile.fullName
+      );
+      setAppState((prev) => ({
+        ...prev,
+        encryptedDocs: [doc, ...prev.encryptedDocs],
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+      return doc;
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+  );
+
+  const deleteEncryptedDocument = useCallback((docId: string) => {
+    setAppState((prev) => ({
+      ...prev,
+      encryptedDocs: prev.encryptedDocs.filter((d) => d.id !== docId),
+    }));
+  }, []);
+
+  const addSecureVaultMessage = useCallback(
+    (content: string, ttlSeconds: number): SecureVaultMessage => {
+      const now = Date.now();
+      const msg: SecureVaultMessage = {
+        id: `VLT-${now.toString(36).toUpperCase()}-${Math.floor(10 + Math.random() * 89)}`,
+        senderName: activeProfile.fullName,
+        senderRole: activeProfile.role,
+        structureId: activeProfile.structureId ?? 'DIRETTIVO-BO',
+        content: content.trim(),
+        createdAt: new Date(now).toISOString(),
+        expiresAt: new Date(now + ttlSeconds * 1000).toISOString(),
+        ttlSeconds,
+      };
+      setAppState((prev) => ({
+        ...prev,
+        secureVaultMessages: [...prev.secureVaultMessages, msg],
+      }));
+      return msg;
+    },
+    [activeProfile.fullName, activeProfile.role, activeProfile.structureId]
+  );
+
+  const purgeExpiredVaultMessages = useCallback(() => {
+    const now = Date.now();
+    setAppState((prev) => {
+      const activeOnly = prev.secureVaultMessages.filter(
+        (m) => new Date(m.expiresAt).getTime() > now
+      );
+      if (activeOnly.length === prev.secureVaultMessages.length) return prev;
+      return {
+        ...prev,
+        secureVaultMessages: activeOnly,
+      };
+    });
+  }, []);
+
+  const toggleEmergencyStep = useCallback((stepId: string) => {
+    setAppState((prev) => {
+      const exists = prev.emergencyCheckedIds.includes(stepId);
+      return {
+        ...prev,
+        emergencyCheckedIds: exists
+          ? prev.emergencyCheckedIds.filter((id) => id !== stepId)
+          : [...prev.emergencyCheckedIds, stepId],
+      };
+    });
+  }, []);
+
+  const resetEmergencyChecklist = useCallback(() => {
+    setAppState((prev) => ({
+      ...prev,
+      emergencyCheckedIds: [],
+    }));
+  }, []);
+
+  const resetDemoData = useCallback(() => {
+    setAppState(INITIAL_APP_STATE);
+    saveAppState(INITIAL_APP_STATE);
+    setSimulatedOffline(false);
+    saveSimulatedOffline(false);
+    setLastSyncAt(null);
+  }, []);
+
+  const pendingSyncItems = useMemo(
+    () => appState.syncQueue.filter((item) => item.status === 'in_coda'),
+    [appState.syncQueue]
+  );
+
+  const value = useMemo<LarContextValue>(
+    () => ({
+      activeProfile,
+      switchProfile,
+      appState,
+      browserOnline,
+      simulatedOffline,
+      isOnline,
+      toggleSimulatedOffline,
+      pendingSyncItems,
+      lastSyncAt,
+      syncNow,
+      createBooking,
+      updateBookingStatus,
+      generateSmartLockPin,
+      createTableOrder,
+      createAdoption,
+      bookFarmEvent,
+      createLuggageTransfer,
+      issueGiftCard,
+      redeemGiftCardToFidelity,
+      addFieldLog,
+      createExchange,
+      advanceExchangeStatus,
+      updateAgriturismoStatus,
+      addAgriturismo,
+      saveReviewReply,
+      addInstitutionalRecord,
+      addStaffShift,
+      toggleStaffShiftStatus,
+      recordAcademyCompletion,
+      addPrevalenceEntry,
+      updateIsoChecklistItem,
+      saveIsoAuditRecord,
+      addCircularWasteEntry,
+      updateCircularEntryStatus,
+      addEnergyReading,
+      saveGrantDossier,
+      addDamagePhotoRecord,
+      addSurplusListing,
+      updateSurplusStatus,
+      saveQuantumRoutePlan,
+      addMaintenanceItem,
+      completeMaintenanceItem,
+      bookSharedEquipment,
+      toggleEquipmentBookingStatus,
+      updateNis2ChecklistStatus,
+      updateIctSupplierStatus,
+      addIctSupplier,
+      createNis2Incident,
+      toggleNis2IncidentStep,
+      updateNis2IncidentDraft,
+      addEncryptedDocument,
+      deleteEncryptedDocument,
+      addSecureVaultMessage,
+      purgeExpiredVaultMessages,
+      toggleEmergencyStep,
+      resetEmergencyChecklist,
+      resetDemoData,
+    }),
+    [
+      activeProfile,
+      switchProfile,
+      appState,
+      browserOnline,
+      simulatedOffline,
+      isOnline,
+      toggleSimulatedOffline,
+      pendingSyncItems,
+      lastSyncAt,
+      syncNow,
+      createBooking,
+      updateBookingStatus,
+      generateSmartLockPin,
+      createTableOrder,
+      createAdoption,
+      bookFarmEvent,
+      createLuggageTransfer,
+      issueGiftCard,
+      redeemGiftCardToFidelity,
+      addFieldLog,
+      createExchange,
+      advanceExchangeStatus,
+      updateAgriturismoStatus,
+      addAgriturismo,
+      saveReviewReply,
+      addInstitutionalRecord,
+      addStaffShift,
+      toggleStaffShiftStatus,
+      recordAcademyCompletion,
+      addPrevalenceEntry,
+      updateIsoChecklistItem,
+      saveIsoAuditRecord,
+      addCircularWasteEntry,
+      updateCircularEntryStatus,
+      addEnergyReading,
+      saveGrantDossier,
+      addDamagePhotoRecord,
+      addSurplusListing,
+      updateSurplusStatus,
+      saveQuantumRoutePlan,
+      addMaintenanceItem,
+      completeMaintenanceItem,
+      bookSharedEquipment,
+      toggleEquipmentBookingStatus,
+      updateNis2ChecklistStatus,
+      updateIctSupplierStatus,
+      addIctSupplier,
+      createNis2Incident,
+      toggleNis2IncidentStep,
+      updateNis2IncidentDraft,
+      addEncryptedDocument,
+      deleteEncryptedDocument,
+      addSecureVaultMessage,
+      purgeExpiredVaultMessages,
+      toggleEmergencyStep,
+      resetEmergencyChecklist,
+      resetDemoData,
+    ]
+  );
+
+  return <LarContext.Provider value={value}>{children}</LarContext.Provider>;
+};
+
+export function useLar(): LarContextValue {
+  const ctx = useContext(LarContext);
+  if (!ctx) {
+    throw new Error('useLar deve essere utilizzato dentro LarProvider');
+  }
+  return ctx;
+}

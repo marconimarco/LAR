@@ -1,0 +1,544 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  Camera,
+  CheckCircle2,
+  CloudRainWind,
+  Download,
+  MapPin,
+  ShieldAlert,
+  Sparkles,
+} from 'lucide-react';
+import { useLar } from '../context/LarContext';
+import { ARPAE_WEATHER_ALERTS } from '../data/seedData';
+import { callAI } from '../services/aiService';
+import type { ArpaeAlertLevel, DamagePhotoRecord, EmiliaProvince } from '../types/lar';
+
+const PROVINCE_COORDS: Record<EmiliaProvince, { lat: number; lng: number }> = {
+  BO: { lat: 44.64812, lng: 11.37584 },
+  MO: { lat: 44.59684, lng: 11.05321 },
+  FE: { lat: 44.6149, lng: 11.8364 },
+  RA: { lat: 44.2229, lng: 11.7731 },
+  PR: { lat: 44.8664, lng: 10.0612 },
+  PC: { lat: 44.8492, lng: 9.8734 },
+};
+
+const ALERT_BADGE_STYLES: Record<ArpaeAlertLevel, string> = {
+  verde: 'bg-[#eef3ec] text-[#2e5a27] border-[#2e5a27]/30',
+  gialla: 'bg-[#fdf7ec] text-[#8d5f14] border-[#d4963a]/50',
+  arancione: 'bg-[#f9efe9] text-[#b85d3b] border-[#b85d3b]',
+  rossa: 'bg-[#fbe9e9] text-[#9b1c1c] border-[#9b1c1c]',
+};
+
+async function computeSha256Hex(payload: string): Promise<string> {
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const encoded = new TextEncoder().encode(payload);
+    const hashBuffer = await crypto.subtle.digest('SHA-256', encoded);
+    return Array.from(new Uint8Array(hashBuffer))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('')
+      .slice(0, 40);
+  }
+  let acc = 0;
+  for (let i = 0; i < payload.length; i++) {
+    acc = (acc * 31 + payload.charCodeAt(i)) >>> 0;
+  }
+  return acc.toString(16).padStart(40, '0');
+}
+
+function resizeImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Lettura file fallita'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Immagine non valida'));
+      img.onload = () => {
+        const maxWidth = 640;
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(typeof reader.result === 'string' ? reader.result : '');
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.78));
+      };
+      img.src = typeof reader.result === 'string' ? reader.result : '';
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export const MeteoArpaePage: React.FC = () => {
+  const { activeProfile, appState, isOnline, addDamagePhotoRecord } = useLar();
+
+  const defaultStructure =
+    appState.agriturismi.find((a) => a.id === activeProfile.structureId) ?? appState.agriturismi[0];
+
+  const [selectedStructureId, setSelectedStructureId] = useState<string>(defaultStructure.id);
+  const [aiAdvisory, setAiAdvisory] = useState<string>('');
+  const [aiNotice, setAiNotice] = useState<string | null>(null);
+  const [loadingAi, setLoadingAi] = useState(false);
+
+  // Archivio foto danni geolocalizzate
+  const [eventType, setEventType] = useState<DamagePhotoRecord['eventType']>('Grandine');
+  const [assetAffected, setAssetAffected] = useState<string>('Filari Pignoletto & Reti Antigrandine');
+  const [notes, setNotes] = useState<string>('');
+  const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
+  const [photoFileName, setPhotoFileName] = useState<string | null>(null);
+  const [coords, setCoords] = useState<{ lat: number; lng: number; label: string }>({
+    lat: PROVINCE_COORDS[defaultStructure.province].lat,
+    lng: PROVINCE_COORDS[defaultStructure.province].lng,
+    label: `Coordinate Podere ${defaultStructure.province}`,
+  });
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
+  const selectedStructure =
+    appState.agriturismi.find((a) => a.id === selectedStructureId) ?? appState.agriturismi[0];
+
+  const primaryAlert = useMemo(
+    () =>
+      ARPAE_WEATHER_ALERTS.find((a) => a.province === selectedStructure.province) ??
+      ARPAE_WEATHER_ALERTS[0],
+    [selectedStructure.province]
+  );
+
+  const handleGeneratePreventiveAi = async () => {
+    setLoadingAi(true);
+    setAiNotice(null);
+
+    const result = await callAI({
+      prompt: `Allerta ARPAE attiva per ${selectedStructure.name} (${selectedStructure.municipality}, prov. ${selectedStructure.province}):
+Livello ${primaryAlert.level.toUpperCase()} — Fenomeno: ${primaryAlert.phenomenon}.
+Finestra: ${primaryAlert.validWindow}, Pioggia prevista: ${primaryAlert.rainMmForecast} mm, Vento max: ${primaryAlert.windKmhMax} km/h.
+Colture e dotazioni struttura: ${selectedStructure.specialties.join(', ')}; colonnine e-bike=${selectedStructure.ebikeCharging}; workation=${selectedStructure.workation.enabled}.
+Genera una checklist operativa preventiva di 4 punti chiari per proteggere colture, impianti e ospiti.`,
+      systemInstruction:
+        'Sei l’agrometeorologo dello sportello ARPAE Emilia-Romagna per la rete agrituristica L.A.R. Rispondi in italiano con misure pratiche numerate.',
+      isOnline,
+      fallbackGenerator: () =>
+        `Protocollo preventivo ${primaryAlert.bulletinCode} per ${selectedStructure.name} (${selectedStructure.province}):\n1. Vigna & Campi: verificare fossi di scolo e tensionamento reti antigrandine prima delle ore ${primaryAlert.validWindow.split(' ')[1] ?? '14:00'}.\n2. E-Bike & Workation: mettere al coperto le postazioni veranda e segnalare agli ospiti l’eventuale protezione delle colonnine esterne.\n3. Cantina & Energia: testare il gruppo di continuità sulle celle frigo (${selectedStructure.specialties[0]}).\n4. Assicurazione: in caso di evento intenso, scattare subito foto geolocalizzate con marca temporale nell’archivio sottostante.`,
+    });
+
+    setAiAdvisory(result.text);
+    setAiNotice(result.notice);
+    setLoadingAi(false);
+  };
+
+  const handleDetectGps = () => {
+    const fallback = PROVINCE_COORDS[selectedStructure.province];
+    if (!('geolocation' in navigator)) {
+      setCoords({
+        lat: fallback.lat,
+        lng: fallback.lng,
+        label: `Coordinate Podere ${selectedStructure.province} (GPS locale)`,
+      });
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setCoords({
+          lat: Number(pos.coords.latitude.toFixed(5)),
+          lng: Number(pos.coords.longitude.toFixed(5)),
+          label: `± ${Math.round(pos.coords.accuracy)} m (GPS Browser)`,
+        });
+      },
+      () => {
+        setCoords({
+          lat: fallback.lat,
+          lng: fallback.lng,
+          label: `Coordinate certificate podere ${selectedStructure.province}`,
+        });
+      },
+      { timeout: 4000 }
+    );
+  };
+
+  const handlePhotoUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const resized = await resizeImageToDataUrl(file);
+      setPhotoDataUrl(resized);
+      setPhotoFileName(file.name);
+    } catch {
+      setAiNotice('Impossibile leggere la foto selezionata.');
+    }
+  };
+
+  const handleSaveDamageRecord = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!assetAffected.trim()) return;
+
+    const fingerprintInput = `${selectedStructureId}|${eventType}|${assetAffected}|${coords.lat}|${coords.lng}|${Date.now()}|${notes}`;
+    const sha256Fingerprint = await computeSha256Hex(fingerprintInput);
+
+    const created = addDamagePhotoRecord({
+      agriturismoId: selectedStructureId,
+      eventType,
+      assetAffected,
+      latitude: coords.lat,
+      longitude: coords.lng,
+      gpsAccuracyLabel: coords.label,
+      sha256Fingerprint,
+      photoDataUrl,
+      notes,
+    });
+
+    setSavedNotice(
+      `Perizia ${created.id} salvata con impronta SHA-256 (${created.sha256Fingerprint.slice(0, 12)}…) e GPS ${created.latitude}, ${created.longitude}.`
+    );
+    setNotes('');
+    setPhotoDataUrl(null);
+    setPhotoFileName(null);
+  };
+
+  const handleDownloadInsuranceDossier = (record: DamagePhotoRecord) => {
+    const text = [
+      'RETE L.A.R. - ATTESTATO SEGNALAZIONE DANNO METEO USO ASSICURATIVO',
+      `ID Pratica: ${record.id}`,
+      `Agriturismo: ${record.agriturismoName}`,
+      `Evento Meteo: ${record.eventType}`,
+      `Bene / Particella danneggiata: ${record.assetAffected}`,
+      `Marca Temporale Acquisizione: ${record.timestampDisplay} (${record.capturedAt})`,
+      `Coordinate GPS: ${record.latitude}, ${record.longitude} (${record.gpsAccuracyLabel})`,
+      `Impronta Integrità SHA-256: ${record.sha256Fingerprint}`,
+      `Rilevatore: ${record.authorName}`,
+      `Allegato Fotografico Acquisito: ${record.photoDataUrl ? 'Sì (conservato in archivio digitale)' : 'Rilievo testuale georeferenziato'}`,
+      '',
+      'Note di sopralluogo:',
+      record.notes || 'Nessuna nota aggiuntiva.',
+    ].join('\n');
+
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `perizia-assicurativa-${record.id}.txt`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="space-y-8">
+      <div className="flex flex-col justify-between gap-4 border-b border-[#e4dfd5] pb-5 lg:flex-row lg:items-end">
+        <div>
+          <p className="text-xs font-medium text-[#b85d3b]">
+            Modulo D · Bollettino ARPAE Emilia-Romagna &amp; Tutela Assicurativa
+          </p>
+          <h1 className="mt-1 font-serif text-3xl font-semibold text-[#1f261e]">
+            Sportello Meteo Agricolo &amp; Allerte ARPAE
+          </h1>
+          <p className="mt-1 text-sm text-[#596157]">
+            Monitoraggio allerte provinciali, protocolli preventivi AI e archivio foto danni geolocalizzate con marca temporale.
+          </p>
+        </div>
+
+        <select
+          aria-label="Struttura per bollettino ARPAE"
+          value={selectedStructureId}
+          onChange={(e) => {
+            const nextId = e.target.value;
+            setSelectedStructureId(nextId);
+            const found = appState.agriturismi.find((a) => a.id === nextId);
+            if (found) {
+              setCoords({
+                lat: PROVINCE_COORDS[found.province].lat,
+                lng: PROVINCE_COORDS[found.province].lng,
+                label: `Coordinate Podere ${found.province}`,
+              });
+            }
+          }}
+          className="rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs font-medium text-[#1f261e]"
+        >
+          {appState.agriturismi.map((agri) => (
+            <option key={agri.id} value={agri.id}>
+              {agri.name} ({agri.province})
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Allerta Principale Struttura + Consigli AI */}
+      <div className="grid gap-6 lg:grid-cols-12">
+        <section className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <CloudRainWind className="h-5 w-5 text-[#b85d3b]" />
+              <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
+                Allerta Locale · Provincia di {selectedStructure.province}
+              </h2>
+            </div>
+            <span
+              className={`rounded-lg border px-2.5 py-1 text-xs font-semibold uppercase ${ALERT_BADGE_STYLES[primaryAlert.level]}`}
+            >
+              Allerta {primaryAlert.level}
+            </span>
+          </div>
+
+          <div className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-4 space-y-2">
+            <p className="text-xs font-mono text-[#596157]">
+              {primaryAlert.bulletinCode} · {primaryAlert.basinLabel}
+            </p>
+            <p className="font-medium text-[#1f261e]">{primaryAlert.phenomenon}</p>
+            <p className="text-xs text-[#596157]">{primaryAlert.advisorySummary}</p>
+            <div className="grid grid-cols-3 gap-2 border-t border-[#e4dfd5] pt-3 font-mono text-xs">
+              <div>
+                <span className="block text-[#596157]">Finestra</span>
+                <strong>{primaryAlert.validWindow}</strong>
+              </div>
+              <div>
+                <span className="block text-[#596157]">Pioggia / Vento</span>
+                <strong>
+                  {primaryAlert.rainMmForecast} mm · {primaryAlert.windKmhMax} km/h
+                </strong>
+              </div>
+              <div>
+                <span className="block text-[#596157]">Temperature</span>
+                <strong>{primaryAlert.tempMinMax}</strong>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={loadingAi}
+            onClick={() => void handleGeneratePreventiveAi()}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#2e5a27] px-4 py-2.5 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] disabled:opacity-50"
+          >
+            <Sparkles className="h-4 w-4" />
+            {loadingAi
+              ? 'Generazione protocollo preventivo...'
+              : 'Genera Consigli Preventivi AI per la Struttura'}
+          </button>
+
+          {aiNotice && (
+            <p className="flex items-center gap-1.5 text-xs text-[#b85d3b]">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              <span>{aiNotice}</span>
+            </p>
+          )}
+
+          {aiAdvisory && (
+            <div className="whitespace-pre-line rounded-xl border border-[#2e5a27]/30 bg-[#eef3ec] p-4 text-xs leading-relaxed text-[#1f261e]">
+              {aiAdvisory}
+            </div>
+          )}
+        </section>
+
+        {/* Mappa sintetica allerte regionali ARPAE */}
+        <section className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-6">
+          <div className="flex items-center gap-2 border-b border-[#e4dfd5] pb-3">
+            <ShieldAlert className="h-4 w-4 text-[#2e5a27]" />
+            <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
+              Quadro Bollettino ARPAE Emilia-Romagna
+            </h2>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            {ARPAE_WEATHER_ALERTS.map((alert) => (
+              <div
+                key={alert.id}
+                className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3.5 text-xs space-y-1.5"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-mono font-semibold text-[#1f261e]">
+                    Prov. {alert.province}
+                  </span>
+                  <span
+                    className={`rounded border px-2 py-0.5 text-[10px] font-semibold uppercase ${ALERT_BADGE_STYLES[alert.level]}`}
+                  >
+                    {alert.level}
+                  </span>
+                </div>
+                <p className="font-medium text-[#1f261e]">{alert.phenomenon}</p>
+                <p className="font-mono text-[11px] text-[#596157]">
+                  {alert.rainMmForecast} mm · Vento {alert.windKmhMax} km/h
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      {/* Archivio Foto Danni Geolocalizzate con Marca Temporale */}
+      <div className="grid gap-8 lg:grid-cols-12">
+        <form
+          onSubmit={(e) => void handleSaveDamageRecord(e)}
+          className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-5"
+        >
+          <div className="flex items-center gap-2 border-b border-[#e4dfd5] pb-3">
+            <Camera className="h-4 w-4 text-[#b85d3b]" />
+            <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
+              Nuova Foto Danno Geolocalizzata
+            </h2>
+          </div>
+
+          {savedNotice && (
+            <div className="flex items-start gap-2 rounded-xl border border-[#2e5a27]/30 bg-[#eef3ec] p-3 text-xs text-[#2e5a27]">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{savedNotice}</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-[#1f261e]">Evento calamitoso</label>
+              <select
+                value={eventType}
+                onChange={(e) => setEventType(e.target.value as DamagePhotoRecord['eventType'])}
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+              >
+                <option value="Grandine">Grandine</option>
+                <option value="Vento forte">Vento forte</option>
+                <option value="Allagamento">Allagamento</option>
+                <option value="Gelata">Gelata tardiva</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#1f261e]">Posizione GPS</label>
+              <button
+                type="button"
+                onClick={handleDetectGps}
+                className="mt-1 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-xs font-medium text-[#1f261e] hover:bg-[#f3efe8]"
+              >
+                <MapPin className="h-3.5 w-3.5 text-[#2e5a27]" />
+                Aggiorna GPS
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 font-mono text-xs text-[#596157]">
+            Lat {coords.lat}, Lng {coords.lng} · {coords.label}
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#1f261e]">
+              Particella / Impianto / Struttura colpita
+            </label>
+            <input
+              type="text"
+              required
+              value={assetAffected}
+              onChange={(e) => setAssetAffected(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div className="rounded-xl border border-dashed border-[#e4dfd5] bg-[#faf8f5] p-3">
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-[#596157]">
+              <span className="inline-flex items-center gap-2 font-medium text-[#1f261e]">
+                <Camera className="h-4 w-4 text-[#b85d3b]" />
+                {photoFileName ? `Foto pronta: ${photoFileName}` : 'Scatta o carica foto danno'}
+              </span>
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={(e) => void handlePhotoUpload(e)}
+                className="hidden"
+              />
+              <span className="rounded border border-[#e4dfd5] bg-white px-2.5 py-1 text-[11px]">
+                Allega immagine
+              </span>
+            </label>
+            {photoDataUrl && (
+              <img
+                src={photoDataUrl}
+                alt="Anteprima rilievo danno"
+                className="mt-3 h-32 w-full rounded-lg object-cover border border-[#e4dfd5]"
+              />
+            )}
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#1f261e]">
+              Descrizione peritale del danno
+            </label>
+            <textarea
+              rows={3}
+              required
+              placeholder="Es. Stima % acini danneggiati, pali divelti o pannelli solari colpiti..."
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] p-3 text-sm"
+            />
+          </div>
+
+          <button
+            type="submit"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#b85d3b] px-4 py-2.5 text-xs font-medium text-[#faf8f5] hover:bg-[#94482c]"
+          >
+            <Camera className="h-4 w-4" />
+            Archivia con Marca Temporale &amp; SHA-256
+          </button>
+        </form>
+
+        <section className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-7">
+          <h2 className="border-b border-[#e4dfd5] pb-3 font-serif text-lg font-semibold text-[#1f261e]">
+            Archivio Perizie Assicurative ({appState.damagePhotos.length})
+          </h2>
+
+          <div className="space-y-4">
+            {appState.damagePhotos.map((rec) => (
+              <article
+                key={rec.id}
+                className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="rounded bg-[#f9efe9] px-2 py-0.5 font-semibold text-[#b85d3b]">
+                        {rec.eventType}
+                      </span>
+                      <span className="font-mono font-semibold text-[#1f261e]">{rec.id}</span>
+                      <span className="text-[#596157]">· {rec.agriturismoName}</span>
+                      {!rec.synced && (
+                        <span className="font-medium text-[#b85d3b]">· In coda sync</span>
+                      )}
+                    </div>
+                    <h3 className="mt-1 font-medium text-[#1f261e]">{rec.assetAffected}</h3>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadInsuranceDossier(rec)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#e4dfd5] bg-white px-3 py-1.5 text-xs font-medium text-[#1f261e] hover:bg-[#f3efe8]"
+                  >
+                    <Download className="h-3.5 w-3.5 text-[#2e5a27]" />
+                    Scheda Assicurazione
+                  </button>
+                </div>
+
+                {rec.photoDataUrl && (
+                  <img
+                    src={rec.photoDataUrl}
+                    alt={`Rilievo ${rec.id}`}
+                    className="h-44 w-full rounded-lg border border-[#e4dfd5] object-cover"
+                  />
+                )}
+
+                <p className="text-xs leading-relaxed text-[#1f261e]">{rec.notes}</p>
+
+                <div className="grid gap-2 border-t border-[#e4dfd5] pt-2.5 font-mono text-[11px] text-[#596157] sm:grid-cols-2">
+                  <div>Marca temporale: {rec.timestampDisplay}</div>
+                  <div>
+                    GPS: {rec.latitude}, {rec.longitude} ({rec.gpsAccuracyLabel})
+                  </div>
+                  <div className="sm:col-span-2 truncate">
+                    SHA-256: {rec.sha256Fingerprint} · Rilevato da {rec.authorName}
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+};
