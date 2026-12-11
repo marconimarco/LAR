@@ -9,7 +9,8 @@ import { CacheFirst, NetworkFirst } from 'workbox-strategies';
 declare let self: ServiceWorkerGlobalScope;
 
 const SYNC_TAG = 'lar-sync-queue';
-const OFFLINE_FALLBACK_URL = '/offline.html';
+const BASE_URL = import.meta.env.BASE_URL || '/';
+const OFFLINE_FALLBACK_URL = `${BASE_URL}offline.html`;
 
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
@@ -17,7 +18,7 @@ precacheAndRoute(self.__WB_MANIFEST);
 self.addEventListener('install', (event: ExtendableEvent) => {
   event.waitUntil(
     caches.open('lar-offline-fallback-v1').then((cache) => {
-      return cache.addAll([OFFLINE_FALLBACK_URL, '/']);
+      return cache.addAll([OFFLINE_FALLBACK_URL, BASE_URL]);
     })
   );
   void self.skipWaiting();
@@ -105,7 +106,7 @@ const navigationRoute = new NavigationRoute(async (params) => {
   } catch {
     // Fallback gestito sotto
   }
-  const cachedHome = await caches.match('/');
+  const cachedHome = await caches.match(BASE_URL);
   if (cachedHome) return cachedHome;
   const offlineFallback = await caches.match(OFFLINE_FALLBACK_URL);
   return (

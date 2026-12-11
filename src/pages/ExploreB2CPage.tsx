@@ -14,6 +14,7 @@ import {
 import { Link } from 'react-router-dom';
 import { useLar } from '../context/LarContext';
 import type { Agriturismo, BookingKind, EmiliaProvince } from '../types/lar';
+import { withBasePath } from '../utils/assetUrl';
 
 const PROVINCES: Array<{ code: 'ALL' | EmiliaProvince; label: string }> = [
   { code: 'ALL', label: 'Tutte' },
@@ -164,7 +165,7 @@ export const ExploreB2CPage: React.FC = () => {
 
         <div className="overflow-hidden rounded-xl border border-[#e4dfd5] lg:col-span-5">
           <img
-            src="/src/assets/images/agriturismo_podere_san_giorgio_1796928788739.jpg"
+            src={withBasePath('src/assets/images/agriturismo_podere_san_giorgio_1796928788739.jpg')}
             alt="Agriturismo Podere San Giorgio tra i vigneti dell'Emilia-Romagna"
             referrerPolicy="no-referrer"
             className="h-60 w-full object-cover lg:h-full"

@@ -309,7 +309,7 @@ const AppRoutes: React.FC = () => {
 export default function App() {
   return (
     <LarProvider>
-      <BrowserRouter>
+      <BrowserRouter basename={import.meta.env.BASE_URL}>
         <AppRoutes />
       </BrowserRouter>
     </LarProvider>

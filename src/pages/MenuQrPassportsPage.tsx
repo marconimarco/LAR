@@ -6,6 +6,7 @@ import { useLar } from '../context/LarContext';
 import { MENU_DISHES, PRODUCT_PASSPORTS } from '../data/seedData';
 import { callAI, type SupportedLang } from '../services/aiService';
 import type { AllergenTag, MenuDish, ProductPassport } from '../types/lar';
+import { withBasePath } from '../utils/assetUrl';
 
 const ALL_ALLERGENS: AllergenTag[] = [
   'Glutine',
@@ -383,7 +384,7 @@ export const MenuQrPassportsPage: React.FC = () => {
               </p>
               <div className="mt-3 flex justify-center">
                 <QrCodeGraphic
-                  value={`${window.location.origin}/menu-qr?qr=menu&agri=agri-podere-sg`}
+                  value={`${window.location.origin}${withBasePath('menu-qr?qr=menu&agri=agri-podere-sg')}`}
                   size={104}
                   label="Scansiona per Menù"
                 />
@@ -421,7 +422,7 @@ export const MenuQrPassportsPage: React.FC = () => {
                   </div>
                   <div className="shrink-0">
                     <QrCodeGraphic
-                      value={`${window.location.origin}/menu-qr?qr=product&lot=${passport.lotCode}`}
+                      value={`${window.location.origin}${withBasePath(`menu-qr?qr=product&lot=${passport.lotCode}`)}`}
                       size={96}
                       label={passport.lotCode}
                     />

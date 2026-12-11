@@ -6,7 +6,11 @@ import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
+  const rawBase = (process.env.VITE_BASE_PATH || '/').replace(/^\/+|\/+$/g, '');
+  const base = rawBase ? `/${rawBase}/` : '/';
+
   return {
+    base,
     plugins: [
       react(),
       tailwindcss(),
@@ -25,7 +29,7 @@ export default defineConfig(() => {
           'offline.html',
         ],
         manifest: {
-          id: '/',
+          id: base,
           name: 'L.A.R. Smart Network',
           short_name: 'L.A.R. Rete',
           description:
@@ -35,23 +39,23 @@ export default defineConfig(() => {
           display: 'standalone',
           orientation: 'portrait-primary',
           lang: 'it-IT',
-          start_url: '/',
-          scope: '/',
+          start_url: base,
+          scope: base,
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: `${base}pwa-192x192.png`,
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: `${base}pwa-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: `${base}pwa-maskable-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',

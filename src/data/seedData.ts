@@ -24,6 +24,7 @@ import type {
   StaffShift,
   UserAdoption,
 } from '../types/lar';
+import { withBasePath } from '../utils/assetUrl';
 
 export const DEMO_PROFILES: DemoProfile[] = [
   {
@@ -108,7 +109,7 @@ export const INITIAL_AGRITURISMI: Agriturismo[] = [
     },
     description:
       'Cascina ottocentesca restaurata nella pianura bolognese, sede operativa della rete L.A.R. Ospita 10 camere in bioedilizia, postazioni di smart working affacciate sui filari e cantina di rifermentazione naturale.',
-    imageUrl: '/src/assets/images/agriturismo_podere_san_giorgio_1796928788739.jpg',
+    imageUrl: withBasePath('src/assets/images/agriturismo_podere_san_giorgio_1796928788739.jpg'),
   },
   {
     id: 'agri-corte-querce',
@@ -141,7 +142,7 @@ export const INITIAL_AGRITURISMI: Agriturismo[] = [
     },
     description:
       'Antica corte modenese con volte in mattoni dedicati all’affinamento del Lambrusco, batterie di botti storiche nel sottotetto e spazi silenziosi per workation infrasettimanali.',
-    imageUrl: '/src/assets/images/agriturismo_cantina_lambrusco_1796928788462.jpg',
+    imageUrl: withBasePath('src/assets/images/agriturismo_cantina_lambrusco_1796928788462.jpg'),
   },
   {
     id: 'agri-valle-reno',
@@ -178,7 +179,7 @@ export const INITIAL_AGRITURISMI: Agriturismo[] = [
     },
     description:
       'Azienda agricola estesa ai margini delle valli ferraresi, nodo strategico per cicloturisti sulla Ciclovia del Sole con officina bici, colonnine e-bike e trasporto bagagli.',
-    imageUrl: '/src/assets/images/agriturismo_orto_didattico_1796928789083.jpg',
+    imageUrl: withBasePath('src/assets/images/agriturismo_orto_didattico_1796928789083.jpg'),
   },
   {
     id: 'agri-vigne-antiche',
@@ -211,7 +212,7 @@ export const INITIAL_AGRITURISMI: Agriturismo[] = [
     },
     description:
       'Dimora rurale tra i calanchi romagnoli con suite panoramiche in legno di quercia, uliveti secolari, postazioni lavoro vista colline e piccola cantina di Albana.',
-    imageUrl: '/src/assets/images/agriturismo_ospitalita_camere_1796928788926.jpg',
+    imageUrl: withBasePath('src/assets/images/agriturismo_ospitalita_camere_1796928788926.jpg'),
   },
   {
     id: 'agri-podere-taro',
@@ -244,7 +245,7 @@ export const INITIAL_AGRITURISMI: Agriturismo[] = [
     },
     description:
       'Caseificio agricolo a conduzione familiare con stagionatura naturale su assi di abete e piccola ospitalità rurale affacciata sui prati stabili della bassa parmense.',
-    imageUrl: '/src/assets/images/agriturismo_caseificio_parma_1796929103000.jpg',
+    imageUrl: withBasePath('src/assets/images/agriturismo_caseificio_parma_1796929103000.jpg'),
   },
   {
     id: 'agri-colli-gravel',
@@ -281,7 +282,7 @@ export const INITIAL_AGRITURISMI: Agriturismo[] = [
     },
     description:
       'Borgo agricolo attrezzato per cicloturismo gravel e smart working vista vigneti sui Colli Piacentini, con colonnina Bosch/Shimano per e-bike e servizio navetta bagagli.',
-    imageUrl: '/src/assets/images/agriturismo_cicloturismo_colli_1796929102789.jpg',
+    imageUrl: withBasePath('src/assets/images/agriturismo_cicloturismo_colli_1796929102789.jpg'),
   },
 ];
 

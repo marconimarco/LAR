@@ -5,6 +5,7 @@ import { getDefaultRouteForRole } from '../config/rbac';
 import { useLar } from '../context/LarContext';
 import { DEMO_PROFILES } from '../data/seedData';
 import type { UserRole } from '../types/lar';
+import { withBasePath } from '../utils/assetUrl';
 
 const ROLE_ICONS: Record<UserRole, React.ReactNode> = {
   admin: <ShieldCheck className="h-5 w-5 text-[#2e5a27]" />,
@@ -87,7 +88,7 @@ export const LoginPage: React.FC = () => {
 
         <div className="relative overflow-hidden rounded-2xl border border-[#e4dfd5] bg-[#2e5a27] lg:col-span-5">
           <img
-            src="/src/assets/images/agriturismo_podere_san_giorgio_1796928788739.jpg"
+            src={withBasePath('src/assets/images/agriturismo_podere_san_giorgio_1796928788739.jpg')}
             alt="Podere San Giorgio in Emilia-Romagna al tramonto"
             referrerPolicy="no-referrer"
             className="h-64 w-full object-cover lg:h-full"

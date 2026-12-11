@@ -61,13 +61,14 @@ export async function callAI(options: CallAIOptions): Promise<CallAIResult> {
       }),
     });
 
-    if (!response.ok) {
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!response.ok || !contentType.includes('application/json')) {
       return {
         text: fallbackGenerator(),
         source: 'fallback',
         apiKeyMissing: false,
         notice:
-          'Endpoint AI non disponibile al momento: attivo il fallback locale certificato L.A.R.',
+          'Endpoint AI non disponibile al momento (modalità statica/offline): attivo il fallback locale certificato L.A.R.',
       };
     }
 
