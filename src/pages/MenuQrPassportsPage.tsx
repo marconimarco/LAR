@@ -383,12 +383,21 @@ export const MenuQrPassportsPage: React.FC = () => {
                 QR Tavolo Rapido
               </p>
               <div className="mt-3 flex justify-center">
-                <QRCodeBlock
-                  value={`${window.location.origin}${withBasePath('menu-qr?qr=menu&agri=agri-podere-sg')}`}
-                  size={160}
-                  label="Scansiona per Menù"
-                  downloadFileName="lar-menu-tavolo.png"
-                />
+                {(() => {
+                  const targetStructure =
+                    appState.agriturismi.find((a) => a.id === selectedStructureId) ??
+                    appState.agriturismi[0];
+                  const targetId = targetStructure?.id ?? 'agri-podere-sg';
+                  const targetName = targetStructure?.name ?? 'Podere San Giorgio';
+                  return (
+                    <QRCodeBlock
+                      value={`${window.location.origin}${withBasePath(`menu-qr?qr=menu&agri=${targetId}`)}`}
+                      size={160}
+                      label={`Menù · ${targetName}`}
+                      downloadFileName={`lar-menu-${targetId}.png`}
+                    />
+                  );
+                })()}
               </div>
             </div>
           </aside>

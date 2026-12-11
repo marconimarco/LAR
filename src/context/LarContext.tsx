@@ -377,7 +377,7 @@ interface LarContextValue {
 const LarContext = createContext<LarContextValue | null>(null);
 
 export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user } = useAuth();
+  const { user, authMode } = useAuth();
   const [activeProfile, setActiveProfile] = useState<DemoProfile>(() => loadActiveProfile());
   const [appState, setAppState] = useState<LarAppState>(() => loadAppState());
   const [browserOnline, setBrowserOnline] = useState<boolean>(() =>
@@ -396,7 +396,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [isOnline]);
 
   useEffect(() => {
-    if (!user || !isOnline) return;
+    if (!user || authMode !== 'firebase' || !isOnline) return;
     let cancelled = false;
     void (async () => {
       const meRes = await apiFetchJson<{
@@ -423,7 +423,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       cancelled = true;
     };
-  }, [user, isOnline]);
+  }, [authMode, user, isOnline]);
 
   useEffect(() => {
     saveAppState(appState);
@@ -932,9 +932,14 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const issueGiftCard = useCallback(
     (input: NewGiftCardInput): GiftCard => {
+      const existingCodes = new Set(appState.giftCards.map((g) => g.code.toUpperCase()));
+      let code = `LAR-ER-2026-${Math.floor(1000 + Math.random() * 8999)}`;
+      while (existingCodes.has(code)) {
+        code = `LAR-ER-2026-${Math.floor(1000 + Math.random() * 8999)}`;
+      }
       const gift: GiftCard = {
         id: `GC-${Date.now().toString(36).toUpperCase()}`,
-        code: `LAR-ER-2026-${Math.floor(1000 + Math.random() * 8999)}`,
+        code,
         amountEur: input.amountEur,
         remainingEur: input.amountEur,
         recipientName: input.recipientName,
@@ -958,12 +963,15 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       return gift;
     },
-    [enqueueSyncOperation, isOnline]
+    [appState.giftCards, enqueueSyncOperation, isOnline]
   );
 
   const redeemGiftCardToFidelity = useCallback(
     (rawCode: string): { ok: boolean; message: string } => {
-      const normalized = rawCode.trim().toUpperCase();
+      const trimmed = rawCode.trim().toUpperCase();
+      const normalized = trimmed.startsWith('LAR-GIFT:')
+        ? (trimmed.split(':')[1] ?? trimmed).trim()
+        : trimmed;
       const target = appState.giftCards.find((g) => g.code.toUpperCase() === normalized);
       if (!target) {
         return { ok: false, message: 'Codice Gift Card non trovato nella rete L.A.R.' };
