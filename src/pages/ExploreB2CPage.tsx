@@ -344,14 +344,19 @@ export const ExploreB2CPage: React.FC = () => {
                             className="inline-flex items-center gap-1.5 rounded-lg border border-[#2e5a27]/30 bg-white px-2.5 py-1.5 text-xs font-medium text-[#2e5a27] hover:bg-[#eef3ec] whitespace-nowrap"
                           >
                             <Wifi className="h-3.5 w-3.5" />
-                            {isTesting ? 'Test in corso...' : 'Speed-Test Wi-Fi'}
+                            {isTesting ? 'Simulazione test...' : 'Speed-Test Wi-Fi (Simulato)'}
                           </button>
                         </div>
 
                         {testResult && (
-                          <p className="mt-2 border-t border-[#e4dfd5] pt-2 font-mono text-xs tabular-nums text-[#1f261e]">
-                            Download {testResult.down} Mbps · Upload {testResult.up} Mbps · Ping {testResult.ping} ms
-                          </p>
+                          <div className="mt-2 border-t border-[#e4dfd5] pt-2">
+                            <p className="font-mono text-xs tabular-nums text-[#1f261e]">
+                              Download {testResult.down} Mbps · Upload {testResult.up} Mbps · Ping {testResult.ping} ms
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-[#596157]">
+                              Valore simulato lato client sulla banda dichiarata dalla struttura (nessuna sonda di rete live).
+                            </p>
+                          </div>
                         )}
                       </div>
                     )}

@@ -333,12 +333,21 @@ Genera una checklist operativa preventiva di 4 punti chiari per proteggere coltu
 
         {/* Mappa sintetica allerte regionali ARPAE */}
         <section className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-6">
-          <div className="flex items-center gap-2 border-b border-[#e4dfd5] pb-3">
-            <ShieldAlert className="h-4 w-4 text-[#2e5a27]" />
-            <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
-              Quadro Bollettino ARPAE Emilia-Romagna
-            </h2>
+          <div className="flex items-center justify-between gap-2 border-b border-[#e4dfd5] pb-3">
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="h-4 w-4 text-[#2e5a27]" />
+              <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
+                Quadro Bollettino ARPAE Emilia-Romagna
+              </h2>
+            </div>
+            <span className="rounded bg-[#f9efe9] px-2 py-0.5 text-[10px] font-semibold text-[#94482c]">
+              Dati Demo Statici
+            </span>
           </div>
+
+          <p className="rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-[11px] text-[#596157]">
+            <strong>Feed ARPAE Simulato:</strong> i bollettini provinciali mostrati sono dati dimostrativi locali (nessuna connessione live alle API Open Data ARPAE).
+          </p>
 
           <div className="grid gap-3 sm:grid-cols-2">
             {ARPAE_WEATHER_ALERTS.map((alert) => (
@@ -483,6 +492,10 @@ Genera una checklist operativa preventiva di 4 punti chiari per proteggere coltu
           <h2 className="border-b border-[#e4dfd5] pb-3 font-serif text-lg font-semibold text-[#1f261e]">
             Archivio Perizie Assicurative ({appState.damagePhotos.length})
           </h2>
+
+          <p className="rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-[11px] text-[#596157]">
+            <strong>Nota Tecnica Marca Temporale &amp; GPS:</strong> l’impronta <code className="font-mono">SHA-256</code> e l’orario di dispositivo attestano l’integrità locale del file ma <strong>non equivalgono a una marca temporale qualificata eIDAS / RFC 3161 (QTSP)</strong> a valore probatorio legale; in assenza di GPS hardware vengono usate le coordinate provinciali del podere.
+          </p>
 
           <div className="space-y-4">
             {appState.damagePhotos.map((rec) => (

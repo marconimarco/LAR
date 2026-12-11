@@ -671,8 +671,7 @@ export const Nis2SupplyChainPage: React.FC = () => {
                         Bozza Notifica CSIRT Italia / ACN
                       </p>
                       <p className="text-xs text-[#596157]">
-                        Genera la bozza strutturata con AI e verifica sempre i dati prima dell’invio
-                        ufficiale (supervisione umana AI Act).
+                        Genera la bozza strutturata con AI e verifica sempre i dati prima dell’invio ufficiale (supervisione umana AI Act). L’invio al CSIRT Italia / ACN non è automatizzabile dal browser: scarica il file <code className="font-mono">.txt</code> e trasmettilo via PEC o portale ufficiale ACN.
                       </p>
                     </div>
                     <button

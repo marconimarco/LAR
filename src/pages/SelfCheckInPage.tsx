@@ -200,8 +200,13 @@ export const SelfCheckInPage: React.FC = () => {
               )}
             </div>
 
-            <div className="mt-6 border-t border-[#e4dfd5] pt-4 text-xs text-[#596157]">
-              Il tastierino all’ingresso accetta il PIN seguito dal tasto <strong className="font-mono text-[#1f261e]">#</strong>. Allo scadere delle 24 ore il codice si disattiva automaticamente.
+            <div className="mt-6 space-y-1.5 border-t border-[#e4dfd5] pt-4 text-xs text-[#596157]">
+              <p>
+                Il tastierino all’ingresso accetta il PIN seguito dal tasto <strong className="font-mono text-[#1f261e]">#</strong>. Allo scadere delle 24 ore il codice si disattiva automaticamente.
+              </p>
+              <p className="text-[11px] text-[#94482c]">
+                <strong>Smart-Lock Simulato (Demo Frontend):</strong> la generazione del PIN e la scadenza 24h sono simulate localmente in <code className="font-mono">localStorage</code> senza invio reale a centraline hardware IoT.
+              </p>
             </div>
           </div>
         </div>

@@ -361,6 +361,9 @@ export const ExperiencesCyclingPage: React.FC = () => {
                   </g>
                 ))}
               </svg>
+              <p className="mt-2 text-[11px] text-[#596157]">
+                <strong>Mappa schematica illustrativa:</strong> tracciato dimostrativo delle tappe L.A.R. senza feed cartografici GIS/GPS live; le prenotazioni navetta bagagli vengono salvate localmente in coda demo.
+              </p>
             </div>
           </section>
 

@@ -326,6 +326,10 @@ Restituisci ESCLUSIVAMENTE un array JSON valido di oggetti con schema:
             </div>
           </div>
 
+          <p className="rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-[11px] text-[#596157]">
+            <strong>Catalogo Dimostrativo Statico:</strong> i bandi elencati sono uno snapshot demo locale (nessun feed live OpenCoesione / Regione Emilia-Romagna). Verificare sempre scadenze e massimali sui portali ufficiali.
+          </p>
+
           <div className="space-y-3">
             {filteredCatalog.map((grant) => (
               <article

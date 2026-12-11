@@ -425,15 +425,21 @@ Restituisci ESCLUSIVAMENTE un JSON valido con chiavi:
 
         {/* Simulatore CER L.A.R. */}
         <section className="space-y-5 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-6">
-          <div className="flex items-center justify-between border-b border-[#e4dfd5] pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e4dfd5] pb-3">
             <div className="flex items-center gap-2">
               <BatteryCharging className="h-4 w-4 text-[#2e5a27]" />
               <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
                 Simulatore Condivisione Energia CER L.A.R.
               </h2>
             </div>
-            <span className="font-mono text-[11px] text-[#596157]">Cabina AC001E00412</span>
+            <span className="rounded bg-[#f9efe9] px-2 py-0.5 font-mono text-[11px] font-medium text-[#94482c]">
+              Telemetria Demo · Cabina AC001E00412
+            </span>
           </div>
+
+          <p className="rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-[11px] text-[#596157]">
+            <strong>Simulatore Demo Frontend:</strong> i flussi POD e i coefficienti incentivo GSE sono calcoli dimostrativi locali (nessun collegamento live a e-distribuzione o portale GSE).
+          </p>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>

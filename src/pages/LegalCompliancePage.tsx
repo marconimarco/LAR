@@ -50,7 +50,7 @@ export const LegalCompliancePage: React.FC = () => {
               <Scale className="h-5 w-5" />
             </span>
             <div>
-              <p className="text-xs text-[#596157]">Regolamento (UE) 2024/1689</p>
+              <p className="text-xs text-[#596157]">Regolamento (UE) 2024/1689 · Art. 50</p>
               <h2 className="font-serif text-xl font-semibold text-[#1f261e]">
                 Trasparenza Intelligenza Artificiale (AI Act)
               </h2>
@@ -58,10 +58,10 @@ export const LegalCompliancePage: React.FC = () => {
           </div>
           <div className="mt-4 space-y-2.5 text-sm leading-relaxed text-[#596157]">
             <p>
-              <strong className="text-[#1f261e]">Classificazione e obblighi di trasparenza:</strong> La piattaforma L.A.R. Smart Network adotta regole deterministiche per la gestione delle disponibilità, dei registri HACCP e delle code di sincronizzazione offline. Non utilizza sistemi di intelligenza artificiale ad alto rischio ai sensi dell’Allegato III del Reg. UE 2024/1689.
+              <strong className="text-[#1f261e]">Classificazione e obblighi Art. 50:</strong> La rete L.A.R. utilizza moduli di Intelligenza Artificiale generativa (tramite proxy server <code className="font-mono text-xs">/api/ai</code> su SDK <code className="font-mono text-xs">@google/genai</code>, o fallback deterministico locale in assenza di rete/chiave API) per funzioni di supporto non ad alto rischio: Concierge turistico multilingua, Copilot testi/Dynamic Pricing, OCR assistito documenti, audit ISO, analisi bollette/bandi/meteo e bozze CSIRT.
             </p>
             <p>
-              <strong className="text-[#1f261e]">Assenza di profilazione automatizzata:</strong> Nessuna decisione su tariffe, ammissione soci, assegnazione turni o accettazione ospiti viene presa da algoritmi opachi o processi interamente automatizzati.
+              <strong className="text-[#1f261e]">Nessuna decisione vincolante automatizzata:</strong> Tutti gli output AI sono etichettati come suggerimenti o bozze e non producono profilazioni legali né variazioni tariffarie autonome senza approvazione dell’operatore.
             </p>
           </div>
         </article>
@@ -75,18 +75,18 @@ export const LegalCompliancePage: React.FC = () => {
             <div>
               <p className="text-xs text-[#596157]">Art. 14 AI Act · Principio Human-in-the-Loop</p>
               <h2 className="font-serif text-xl font-semibold text-[#1f261e]">
-                Supervisione Umana Effettiva
+                Supervisione Umana &amp; Limiti Demo Frontend
               </h2>
             </div>
           </div>
           <div className="mt-4 space-y-2.5 text-sm leading-relaxed text-[#596157]">
             <p>
-              Ogni operazione critica nella rete L.A.R. prevede un controllo esplicito da parte del personale umano autorizzato:
+              Ogni operazione critica nella rete L.A.R. richiede validazione esplicita dell’operatore umano prima dell’applicazione:
             </p>
             <ul className="list-disc space-y-1.5 pl-5">
-              <li>La conferma o chiusura dei soggiorni spetta al titolare associato o allo staff in accoglienza.</li>
-              <li>Le rilevazioni di cantina, campagna e HACCP riportano sempre l’identità dell’operatore che le ha validate.</li>
-              <li>L’approvazione e la sospensione delle strutture associate competono esclusivamente all’Amministratore Piattaforma.</li>
+              <li>Tariffe Dynamic Pricing, risposte a recensioni, audit ISO e bozze di notifica CSIRT restano editabili prima della conferma o esportazione.</li>
+              <li>I dati anagrafici estratti dai documenti ospite richiedono revisione manuale prima dell’esportazione dei tracciati Questura/ISTAT.</li>
+              <li><strong className="text-[#1f261e]">Trasparenza Mock Frontend:</strong> Gateway IoT Smart-Lock, speed-test Wi-Fi, feed meteo ARPAE, telemetria CER/GSE, catalogo bandi e firme Post-Quantum (ML-KEM/ML-DSA) sono simulazioni lato client chiaramente etichettate nei rispettivi moduli.</li>
             </ul>
           </div>
         </article>
@@ -98,18 +98,18 @@ export const LegalCompliancePage: React.FC = () => {
               <ShieldCheck className="h-5 w-5" />
             </span>
             <div>
-              <p className="text-xs text-[#596157]">Direttiva (UE) 2022/2555</p>
+              <p className="text-xs text-[#596157]">Direttiva (UE) 2022/2555 · D.Lgs. 138/2024</p>
               <h2 className="font-serif text-xl font-semibold text-[#1f261e]">
-                Nota di Resilienza Operativa NIS2
+                Resilienza Operativa, Crittografia &amp; NIS2
               </h2>
             </div>
           </div>
           <div className="mt-4 space-y-2.5 text-sm leading-relaxed text-[#596157]">
             <p>
-              <strong className="text-[#1f261e]">Continuità operativa offline:</strong> In coerenza con i principi di continuità del servizio e gestione delle interruzioni di rete della Direttiva NIS2, il Service Worker mantiene disponibili le risorse applicative in cache locale e preserva ogni operazione sul campo nella coda <code className="font-mono text-xs">lar-sync-queue</code>.
+              <strong className="text-[#1f261e]">Continuità offline &amp; Incident Response:</strong> Il Service Worker preserva l’operatività in cache e accoda le mutazioni in <code className="font-mono text-xs">lar-sync-queue</code>. Il modulo NIS2 include checklist Art. 21, registro fornitori ICT e timer 24h/72h per bozze CSIRT da trasmettere manualmente via PEC/portale ACN.
             </p>
             <p>
-              <strong className="text-[#1f261e]">Controllo degli accessi (RBAC):</strong> La segregazione dei ruoli impedisce al profilo ospite e al personale operativo di accedere a dati finanziari, quote associative o pannelli amministrativi della rete.
+              <strong className="text-[#1f261e]">Controllo accessi (RBAC) &amp; Secure Vault:</strong> La segregazione dei ruoli protegge dati finanziari e tariffari; la cifratura AES-GCM 256-bit usa Web Crypto API native mentre il Secure Vault applica deterrenti anti-esfiltrazione client-side (non sostitutivi del blocco OS).
             </p>
           </div>
         </article>

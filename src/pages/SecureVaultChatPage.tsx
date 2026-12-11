@@ -83,11 +83,15 @@ export const SecureVaultChatPage: React.FC = () => {
   // Rilevamento tasti cattura schermo (PrintScreen, Meta+Shift+3/4/5/S, Ctrl+P)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      const isPrintScreen = e.key === 'PrintScreen';
+      const isPrintScreen = e.key === 'PrintScreen' || e.code === 'PrintScreen';
       const isMacScreenshot =
-        (e.metaKey || e.ctrlKey) && e.shiftKey && ['3', '4', '5'].includes(e.key);
-      const isWinSnip = e.metaKey && e.shiftKey && e.key.toLowerCase() === 's';
-      const isPrintShortcut = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p';
+        (e.metaKey || e.ctrlKey) &&
+        e.shiftKey &&
+        (['3', '4', '5'].includes(e.key) || ['Digit3', 'Digit4', 'Digit5'].includes(e.code));
+      const isWinSnip =
+        e.metaKey && e.shiftKey && (e.key.toLowerCase() === 's' || e.code === 'KeyS');
+      const isPrintShortcut =
+        (e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'p' || e.code === 'KeyP');
 
       if (isPrintScreen || isMacScreenshot || isWinSnip || isPrintShortcut) {
         if (isPrintShortcut) {
@@ -95,7 +99,7 @@ export const SecureVaultChatPage: React.FC = () => {
         }
         setManualPrivacyShield(true);
         setSecurityAlert(
-          `Rilevata combinazione cattura schermo/stampa (${e.key}) alle ${new Date().toLocaleTimeString(
+          `Rilevata combinazione cattura schermo/stampa (${e.code || e.key}) alle ${new Date().toLocaleTimeString(
             'it-IT'
           )}. Area oscurata automaticamente.`
         );

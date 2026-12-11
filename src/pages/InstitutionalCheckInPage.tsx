@@ -296,6 +296,10 @@ export const InstitutionalCheckInPage: React.FC = () => {
         </div>
       </div>
 
+      <div className="rounded-xl border border-[#b85d3b]/30 bg-[#f9efe9] px-4 py-3 text-xs text-[#94482c]">
+        <strong>Nota Integrazione Istituzionale:</strong> l’invio telematico diretto ai Web Service Questura <em>Alloggiati Web</em> e Regione Emilia-Romagna <em>Ross 1000</em> richiede certificati server accreditati; questa PWA genera localmente i tracciati pre-caricamento (<code className="font-mono">.txt</code> / <code className="font-mono">.xml</code>) previa revisione umana obbligatoria.
+      </div>
+
       <div className="grid gap-8 lg:grid-cols-12">
         {/* Colonna 1: Acquisizione OCR / AI */}
         <div className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-5">
