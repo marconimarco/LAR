@@ -10,6 +10,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { AISupervisionPanel } from '../components/ai/AISupervisionPanel';
 import { useLar } from '../context/LarContext';
 import { callAI } from '../services/aiService';
 import type { AuditCheckStatus, IsoAuditAiReport, IsoStandardCode } from '../types/lar';
@@ -526,6 +527,12 @@ Restituisci ESCLUSIVAMENTE un oggetto JSON valido con schema:
                   {rawJsonPreview}
                 </pre>
               </details>
+
+              <AISupervisionPanel
+                module={`Audit ISO (${selectedStandard})`}
+                prompt={`Pre-audit ${selectedStandard} per ${selectedStructure.name}`}
+                output={rawJsonPreview}
+              />
             </div>
           ) : (
             <p className="text-sm leading-relaxed text-[#596157]">

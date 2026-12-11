@@ -1834,6 +1834,7 @@ export const INITIAL_APP_STATE: LarAppState = {
   encryptedDocs: [],
   secureVaultMessages: [],
   emergencyCheckedIds: [],
+  aiDecisionAudits: [],
 };
 
 export const SHARED_EQUIPMENT_CATALOG: SharedEquipmentItem[] = [

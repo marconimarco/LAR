@@ -6,6 +6,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
+import { createApiRouter } from './src/server/routes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -130,6 +131,8 @@ async function startServer(): Promise<void> {
       });
     }
   });
+
+  app.use('/api', createApiRouter());
 
   if (!isProd) {
     const vite = await createViteServer({

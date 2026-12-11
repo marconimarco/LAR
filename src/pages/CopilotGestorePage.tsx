@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AlertCircle, Check, Copy, Mail, MessageSquareQuote, Sparkles, TrendingUp } from 'lucide-react';
+import { AISupervisionPanel } from '../components/ai/AISupervisionPanel';
 import { useLar } from '../context/LarContext';
 import { callAI } from '../services/aiService';
 import type { DynamicPricingSuggestion, GuestReview } from '../types/lar';
@@ -247,6 +248,16 @@ export const CopilotGestorePage: React.FC = () => {
                       onChange={(e) => saveReviewReply(rev.id, e.target.value)}
                       className="w-full rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3 text-sm text-[#1f261e]"
                     />
+                    <AISupervisionPanel
+                      module="AI Copilot Recensioni"
+                      prompt={`Risposta recensione ${rev.platform} di ${rev.authorName}: ${rev.text}`}
+                      output={rev.replyDraft}
+                      onDecisionSaved={(record) => {
+                        if (record.decision === 'edited' && record.finalOutput) {
+                          saveReviewReply(rev.id, record.finalOutput);
+                        }
+                      }}
+                    />
                   </div>
                 )}
               </article>
@@ -355,6 +366,18 @@ export const CopilotGestorePage: React.FC = () => {
               placeholder="Scegli il formato e avvia la generazione per ottenere una bozza pronta da rivedere..."
               className="mt-4 w-full rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-4 text-sm leading-relaxed text-[#1f261e]"
             />
+            {marketingOutput && (
+              <AISupervisionPanel
+                module="AI Copilot Marketing"
+                prompt={`${channel}: ${topic}`}
+                output={marketingOutput}
+                onDecisionSaved={(record) => {
+                  if (record.decision === 'edited' && record.finalOutput) {
+                    setMarketingOutput(record.finalOutput);
+                  }
+                }}
+              />
+            )}
           </div>
         </div>
       )}
@@ -452,6 +475,11 @@ export const CopilotGestorePage: React.FC = () => {
                 <pre className="overflow-x-auto rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-4 font-mono text-xs text-[#1f261e]">
                   {pricingRawJson}
                 </pre>
+                <AISupervisionPanel
+                  module="AI Copilot Dynamic Pricing"
+                  prompt={`${myStructure.name} · ${seasonScenario}`}
+                  output={pricingRawJson}
+                />
               </div>
             ) : (
               <p className="text-sm text-[#596157]">

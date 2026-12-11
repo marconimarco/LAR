@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, QrCode, ShoppingBag, Sparkles, Wine } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
-import { QrCodeGraphic } from '../components/QrCodeGraphic';
+import { QRCodeBlock } from '../components/ui/QRCodeBlock';
 import { useLar } from '../context/LarContext';
 import { MENU_DISHES, PRODUCT_PASSPORTS } from '../data/seedData';
 import { callAI, type SupportedLang } from '../services/aiService';
@@ -383,10 +383,11 @@ export const MenuQrPassportsPage: React.FC = () => {
                 QR Tavolo Rapido
               </p>
               <div className="mt-3 flex justify-center">
-                <QrCodeGraphic
+                <QRCodeBlock
                   value={`${window.location.origin}${withBasePath('menu-qr?qr=menu&agri=agri-podere-sg')}`}
-                  size={104}
+                  size={160}
                   label="Scansiona per Menù"
+                  downloadFileName="lar-menu-tavolo.png"
                 />
               </div>
             </div>
@@ -421,10 +422,11 @@ export const MenuQrPassportsPage: React.FC = () => {
                     <p className="text-sm leading-relaxed text-[#596157]">{passport.story}</p>
                   </div>
                   <div className="shrink-0">
-                    <QrCodeGraphic
+                    <QRCodeBlock
                       value={`${window.location.origin}${withBasePath(`menu-qr?qr=product&lot=${passport.lotCode}`)}`}
-                      size={96}
+                      size={140}
                       label={passport.lotCode}
+                      downloadFileName={`passaporto-${passport.lotCode}.png`}
                     />
                   </div>
                 </div>

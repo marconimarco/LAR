@@ -1,0 +1,42 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profilo utente autenticato con Email/Password e stato 2FA TOTP nella rete L.A.R.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "member", "staff", "guest"] },
+        "structureId": { "type": "string", "maxLength": 128 },
+        "twoFactorEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "name", "role", "twoFactorEnabled"]
+    },
+    "AiDecisionAudit": {
+      "title": "AiDecisionAudit",
+      "description": "Tracciamento decisioni di supervisione umana ai sensi dell'Art. 14 AI Act.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "module": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "decision": { "type": "string", "enum": ["approved", "edited", "rejected"] },
+        "reviewerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "decidedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "module", "decision", "reviewerName", "decidedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Profili utente L.A.R. isolati per proprietario (PII)."
+    },
+    "/ai_decisions/{decisionId}": {
+      "schema": { "$ref": "#/entities/AiDecisionAudit" },
+      "description": "Audit log delle decisioni umane sugli output AI."
+    }
+  }
+}

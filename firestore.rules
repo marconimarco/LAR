@@ -1,0 +1,78 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'role', 'twoFactorEnabled'])
+        && data.keys().hasOnly(['uid', 'email', 'name', 'role', 'structureId', 'twoFactorEnabled', 'createdAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.role in ['guest', 'staff', 'member', 'admin']
+        && data.twoFactorEnabled is bool;
+    }
+
+    function isValidAiDecision(data) {
+      return data.keys().hasAll(['ownerUid', 'module', 'decision', 'reviewerName', 'decidedAt'])
+        && data.keys().hasOnly(['ownerUid', 'module', 'decision', 'reviewerName', 'decidedAt', 'finalOutput'])
+        && data.ownerUid is string
+        && data.ownerUid == request.auth.uid
+        && data.module is string && data.module.size() >= 1 && data.module.size() <= 80
+        && data.decision in ['approved', 'edited', 'rejected']
+        && data.reviewerName is string && data.reviewerName.size() >= 1 && data.reviewerName.size() <= 120
+        && data.decidedAt is timestamp;
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isOwner(adminUid);
+      allow list, create, update, delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(request.resource.data, userId)
+        && request.resource.data.role == 'guest';
+      allow update: if isValidId(userId)
+        && (isAdmin() || (isOwner(userId)
+          && isValidUserProfile(request.resource.data, userId)
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.uid == resource.data.uid));
+      allow delete: if false;
+    }
+
+    match /ai_decisions/{decisionId} {
+      allow get: if isValidId(decisionId) && (isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(decisionId)
+        && isSignedIn()
+        && isValidAiDecision(request.resource.data)
+        && request.resource.data.decidedAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

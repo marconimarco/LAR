@@ -705,6 +705,22 @@ export interface SecureVaultMessage {
 
 export type EmergencyScenarioId = 'haccp_blackout' | 'ospiti' | 'meteo_arpae' | 'cyber_nis2';
 
+export type AiDecisionStatus = 'approved' | 'edited' | 'rejected';
+
+export interface AiDecisionAuditRecord {
+  id: string;
+  aiOutputId: string;
+  module: string;
+  prompt: string;
+  originalOutput: string;
+  decision: AiDecisionStatus;
+  finalOutput: string | null;
+  reviewerName: string;
+  reviewerRole: UserRole;
+  decidedAt: string;
+  synced: boolean;
+}
+
 export interface LarAppState {
   agriturismi: Agriturismo[];
   bookings: BookingRequest[];
@@ -738,4 +754,5 @@ export interface LarAppState {
   encryptedDocs: EncryptedVaultDocument[];
   secureVaultMessages: SecureVaultMessage[];
   emergencyCheckedIds: string[];
+  aiDecisionAudits: AiDecisionAuditRecord[];
 }

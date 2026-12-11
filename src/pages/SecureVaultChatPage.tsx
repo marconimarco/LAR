@@ -196,11 +196,8 @@ export const SecureVaultChatPage: React.FC = () => {
         {/* Nota esplicita limiti tecnici browser */}
         <div className="rounded-xl border border-[#b85d3b]/35 bg-[#f9efe9] p-4 text-xs leading-relaxed text-[#596157]">
           <strong className="text-[#94482c]">Nota Tecnica di Trasparenza Anti-Screenshot:</strong>{' '}
-          il blocco assoluto degli screenshot a livello di sistema operativo non è tecnicamente
-          possibile da un browser web. Le protezioni attive in questa schermata (watermark dinamico
-          con identità/IP/timestamp, blur automatico su perdita di focus, blocco copia/stampa{' '}
-          <code className="font-mono">@media print</code>, rilevamento tasti cattura e lettura
-          focalizzata riga per riga) costituiscono misure <strong>deterrenti e forensi</strong>.
+          Il rilevamento di PrintScreen / ⌘⇧3-4-5 è un deterrente. Non copre Snipping Tool, registrazione schermo, fotocamera esterna o tool a livello OS. Il browser non può bloccare la cattura di sistema. Le protezioni attive in questa schermata (watermark dinamico con identità/IP/timestamp, blur automatico su perdita di focus, blocco copia/stampa{' '}
+          <code className="font-mono">@media print</code> e lettura focalizzata riga per riga) costituiscono misure <strong>deterrenti e forensi</strong>.
         </div>
 
         {securityAlert && (

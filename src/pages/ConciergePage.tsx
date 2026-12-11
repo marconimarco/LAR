@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AlertCircle, Compass, Send } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { AISupervisionPanel } from '../components/ai/AISupervisionPanel';
 import { useLar } from '../context/LarContext';
 import { MENU_DISHES } from '../data/seedData';
 import { callAI, type SupportedLang } from '../services/aiService';
@@ -9,6 +10,7 @@ interface ChatMessage {
   id: string;
   sender: 'user' | 'assistant';
   text: string;
+  promptUsed?: string;
   source?: 'gemini' | 'fallback';
   notice?: string | null;
 }
@@ -135,6 +137,7 @@ export const ConciergePage: React.FC = () => {
       id: `a-${Date.now()}`,
       sender: 'assistant',
       text: result.text,
+      promptUsed: trimmed,
       source: result.source,
       notice: result.notice,
     };
@@ -225,6 +228,22 @@ export const ConciergePage: React.FC = () => {
             <div className="text-xs text-[#596157]">Elaborazione risposta Concierge L.A.R...</div>
           )}
         </div>
+
+        {(() => {
+          const latestGenerated = [...messages]
+            .reverse()
+            .find((m) => m.sender === 'assistant' && m.id !== 'welcome');
+          if (!latestGenerated) return null;
+          return (
+            <div className="border-t border-[#e4dfd5] px-6 pb-4">
+              <AISupervisionPanel
+                module="AI Concierge 24/7"
+                prompt={latestGenerated.promptUsed ?? 'Richiesta Concierge'}
+                output={latestGenerated.text}
+              />
+            </div>
+          );
+        })()}
 
         <form
           onSubmit={handleSubmit}

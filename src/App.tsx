@@ -2,10 +2,12 @@ import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
 import { getDefaultRouteForRole } from './config/rbac';
+import { AuthProvider } from './context/AuthContext';
 import { LarProvider, useLar } from './context/LarContext';
 import { AcademyPage } from './pages/AcademyPage';
 import { AccessDeniedPage } from './pages/AccessDeniedPage';
 import { AdminConsolePage } from './pages/AdminConsolePage';
+import { AdminSecurityPage } from './pages/AdminSecurityPage';
 import { AdminStructuresPage } from './pages/AdminStructuresPage';
 import { CircularEconomyPage } from './pages/CircularEconomyPage';
 import { ConciergePage } from './pages/ConciergePage';
@@ -80,6 +82,14 @@ const AppRoutes: React.FC = () => {
           element={
             <RequireRole allowed={['admin']}>
               <AdminStructuresPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/admin/sicurezza"
+          element={
+            <RequireRole allowed={['admin']}>
+              <AdminSecurityPage />
             </RequireRole>
           }
         />
@@ -308,10 +318,12 @@ const AppRoutes: React.FC = () => {
 
 export default function App() {
   return (
-    <LarProvider>
-      <BrowserRouter basename={import.meta.env.BASE_URL}>
-        <AppRoutes />
-      </BrowserRouter>
-    </LarProvider>
+    <AuthProvider>
+      <LarProvider>
+        <BrowserRouter basename={import.meta.env.BASE_URL}>
+          <AppRoutes />
+        </BrowserRouter>
+      </LarProvider>
+    </AuthProvider>
   );
 }

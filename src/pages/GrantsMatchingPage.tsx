@@ -8,6 +8,7 @@ import {
   Search,
   Sparkles,
 } from 'lucide-react';
+import { AISupervisionPanel } from '../components/ai/AISupervisionPanel';
 import { useLar } from '../context/LarContext';
 import { ACTIVE_GRANTS } from '../data/seedData';
 import { callAI } from '../services/aiService';
@@ -301,6 +302,11 @@ Restituisci ESCLUSIVAMENTE un array JSON valido di oggetti con schema:
               </article>
             ))}
           </div>
+          <AISupervisionPanel
+            module="Matching Bandi AI"
+            prompt={`${selectedStructure.name} (€ ${plannedBudgetEur}): ${investmentFocus}`}
+            output={JSON.stringify(matches, null, 2)}
+          />
         </section>
       )}
 

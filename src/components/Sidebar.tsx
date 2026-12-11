@@ -44,6 +44,7 @@ interface SidebarProps {
 const ROUTE_ICONS: Record<string, React.ReactNode> = {
   '/admin/console': <LayoutDashboard className="h-4 w-4 shrink-0" />,
   '/admin/strutture': <Users className="h-4 w-4 shrink-0" />,
+  '/admin/sicurezza': <ShieldCheck className="h-4 w-4 shrink-0" />,
   '/dashboard': <Building2 className="h-4 w-4 shrink-0" />,
   '/operazioni': <ClipboardList className="h-4 w-4 shrink-0" />,
   '/registro-campagna': <Sprout className="h-4 w-4 shrink-0" />,

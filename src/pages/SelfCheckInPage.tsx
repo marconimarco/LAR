@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Clock, KeyRound, ShieldCheck } from 'lucide-react';
-import { QrCodeGraphic } from '../components/QrCodeGraphic';
+import { QRCodeBlock } from '../components/ui/QRCodeBlock';
 import { useLar } from '../context/LarContext';
 
 function formatCountdown(expiresAtIso: string, nowMs: number): string {
@@ -181,10 +181,11 @@ export const SelfCheckInPage: React.FC = () => {
                       Ospite: {selectedBooking.guestName} · Soggiorno {selectedBooking.checkIn}
                     </p>
                   </div>
-                  <QrCodeGraphic
+                  <QRCodeBlock
                     value={`LAR-LOCK:${selectedBooking.id}:${selectedBooking.smartLockPin}`}
-                    size={104}
+                    size={160}
                     label="QR Tastierino"
+                    downloadFileName={`lar-pin-${selectedBooking.id}.png`}
                   />
                 </div>
               ) : (

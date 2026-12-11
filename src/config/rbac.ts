@@ -24,6 +24,13 @@ export const RBAC_ROUTES: NavRouteConfig[] = [
     section: 'amministrazione',
   },
   {
+    path: '/admin/sicurezza',
+    label: 'Sicurezza, 2FA & NIS2',
+    shortDesc: 'Utenti Firebase, 2FA TOTP, AI Act log e NIS2',
+    allowedRoles: ['admin'],
+    section: 'amministrazione',
+  },
+  {
     path: '/dashboard',
     label: 'La Mia Struttura',
     shortDesc: 'Occupazione, ricavi e prenotazioni',

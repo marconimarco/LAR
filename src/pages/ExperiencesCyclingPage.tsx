@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { BatteryCharging, Bike, CalendarCheck, CheckCircle2, HeartHandshake, Luggage } from 'lucide-react';
-import { QrCodeGraphic } from '../components/QrCodeGraphic';
+import { QRCodeBlock } from '../components/ui/QRCodeBlock';
 import { useLar } from '../context/LarContext';
 import { FARM_EVENTS } from '../data/seedData';
 import type { AdoptionKind } from '../types/lar';
@@ -223,10 +223,11 @@ export const ExperiencesCyclingPage: React.FC = () => {
                   </p>
                 </div>
                 <div className="shrink-0">
-                  <QrCodeGraphic
+                  <QRCodeBlock
                     value={`LAR-ADOPTION:${adoption.certificateCode}`}
-                    size={96}
+                    size={150}
                     label="Verifica Certificato"
+                    downloadFileName={`certificato-${adoption.certificateCode}.png`}
                   />
                 </div>
               </article>

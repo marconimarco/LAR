@@ -17,6 +17,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
     simulatedOffline,
     toggleSimulatedOffline,
     pendingSyncItems,
+    persistenceNotice,
     syncNow,
     lastSyncAt,
   } = useLar();
@@ -103,9 +104,11 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
                     </span>
                   </div>
                   <p className="mt-2.5 text-xs leading-relaxed text-[#596157]">
-                    {isOnline
-                      ? 'Connessione attiva. Le operazioni vengono salvate in locale e sincronizzate immediatamente.'
-                      : 'Modalità Offline (Campagna/Cantina) attiva: tutte le registrazioni restano nella coda sicura e partiranno al rientro del segnale.'}
+                    {persistenceNotice
+                      ? `${persistenceNotice}. Le modifiche restano salvate sul dispositivo.`
+                      : isOnline
+                        ? 'Connessione attiva. Le operazioni vengono salvate in locale e sincronizzate immediatamente.'
+                        : 'Modalità Offline (Campagna/Cantina) attiva: tutte le registrazioni restano nella coda sicura e partiranno al rientro del segnale.'}
                   </p>
                   {lastSyncAt && (
                     <p className="mt-1.5 font-mono text-[11px] text-[#596157] tabular-nums">

@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { DEMO_PROFILES, INITIAL_APP_STATE } from '../data/seedData';
+import { apiFetchJson } from '../services/apiClient';
 import {
   createSyncQueueItem,
   loadActiveProfile,
@@ -15,6 +16,8 @@ import type {
   AdoptionKind,
   Agriturismo,
   AgriturismoStatus,
+  AiDecisionAuditRecord,
+  AiDecisionStatus,
   AuditCheckStatus,
   BookingKind,
   BookingRequest,
@@ -61,6 +64,7 @@ import type {
   TableProductOrder,
   UserAdoption,
 } from '../types/lar';
+import { useAuth } from './AuthContext';
 
 interface NewBookingInput {
   kind?: BookingKind;
@@ -287,6 +291,15 @@ interface NewEncryptedDocInput {
   keyFingerprint: string;
 }
 
+interface RecordAiDecisionInput {
+  aiOutputId?: string;
+  module: string;
+  prompt: string;
+  originalOutput: string;
+  decision: AiDecisionStatus;
+  finalOutput: string | null;
+}
+
 interface LarContextValue {
   activeProfile: DemoProfile;
   switchProfile: (profileId: string) => void;
@@ -297,7 +310,9 @@ interface LarContextValue {
   toggleSimulatedOffline: () => void;
   pendingSyncItems: SyncQueueItem[];
   lastSyncAt: string | null;
+  persistenceNotice: string | null;
   syncNow: () => void;
+  recordAiDecision: (input: RecordAiDecisionInput) => Promise<AiDecisionAuditRecord>;
   createBooking: (input: NewBookingInput) => BookingRequest;
   updateBookingStatus: (bookingId: string, status: BookingStatus) => void;
   generateSmartLockPin: (bookingId: string) => { pin: string; expiresAt: string } | null;
@@ -362,6 +377,7 @@ interface LarContextValue {
 const LarContext = createContext<LarContextValue | null>(null);
 
 export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user } = useAuth();
   const [activeProfile, setActiveProfile] = useState<DemoProfile>(() => loadActiveProfile());
   const [appState, setAppState] = useState<LarAppState>(() => loadAppState());
   const [browserOnline, setBrowserOnline] = useState<boolean>(() =>
@@ -369,8 +385,45 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
   const [simulatedOffline, setSimulatedOffline] = useState<boolean>(() => loadSimulatedOffline());
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+  const [persistenceNotice, setPersistenceNotice] = useState<string | null>(null);
 
   const isOnline = browserOnline && !simulatedOffline;
+
+  useEffect(() => {
+    if (!isOnline) {
+      setPersistenceNotice('Dati locali (offline) — sincronizzazione in coda');
+    }
+  }, [isOnline]);
+
+  useEffect(() => {
+    if (!user || !isOnline) return;
+    let cancelled = false;
+    void (async () => {
+      const meRes = await apiFetchJson<{
+        email: string;
+        role: DemoProfile['role'];
+        structureId: string | null;
+      }>('/api/users/me');
+      if (cancelled) return;
+      if (meRes.ok && meRes.data) {
+        setPersistenceNotice(null);
+        const matchedProfile =
+          DEMO_PROFILES.find((p) => p.role === meRes.data!.role) ?? DEMO_PROFILES[3];
+        setActiveProfile({
+          ...matchedProfile,
+          fullName: user.displayName || meRes.data.email || matchedProfile.fullName,
+          email: meRes.data.email || matchedProfile.email,
+          role: meRes.data.role,
+          structureId: meRes.data.structureId ?? matchedProfile.structureId,
+        });
+      } else if (meRes.offlineFallback) {
+        setPersistenceNotice('Dati locali (offline) — sincronizzazione in coda');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user, isOnline]);
 
   useEffect(() => {
     saveAppState(appState);
@@ -404,11 +457,27 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         equipmentBookings: prev.equipmentBookings.map((eb) => ({ ...eb, synced: true })),
         nis2Incidents: prev.nis2Incidents.map((inc) => ({ ...inc, synced: true })),
         encryptedDocs: prev.encryptedDocs.map((doc) => ({ ...doc, synced: true })),
+        aiDecisionAudits: prev.aiDecisionAudits.map((dec) => ({ ...dec, synced: true })),
         syncQueue: prev.syncQueue.map((item) => ({ ...item, status: 'sincronizzato' })),
       };
     });
     setLastSyncAt(new Date().toISOString());
-  }, []);
+    if (user && isOnline) {
+      void apiFetchJson('/api/sync', {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'FLUSH_QUEUE',
+          payload: { flushedAt: new Date().toISOString() },
+        }),
+      }).then((res) => {
+        if (res.ok) {
+          setPersistenceNotice(null);
+        } else if (res.offlineFallback) {
+          setPersistenceNotice('Dati locali (offline) — sincronizzazione in coda');
+        }
+      });
+    }
+  }, [isOnline, user]);
 
   useEffect(() => {
     const handleOnline = () => setBrowserOnline(true);
@@ -455,6 +524,26 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [isOnline]
   );
 
+  const pushRemoteMutation = useCallback(
+    (path: string, method: 'POST' | 'PATCH', body: unknown) => {
+      if (!isOnline || !user) {
+        setPersistenceNotice('Dati locali (offline) — sincronizzazione in coda');
+        return;
+      }
+      void apiFetchJson(path, {
+        method,
+        body: JSON.stringify(body),
+      }).then((res) => {
+        if (res.ok) {
+          setPersistenceNotice(null);
+        } else if (res.offlineFallback) {
+          setPersistenceNotice('Dati locali (offline) — sincronizzazione in coda');
+        }
+      });
+    },
+    [isOnline, user]
+  );
+
   const switchProfile = useCallback((profileId: string) => {
     const profile = DEMO_PROFILES.find((p) => p.id === profileId);
     if (!profile) return;
@@ -475,6 +564,65 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void registerBackgroundSyncTag();
     flushPendingQueue();
   }, [isOnline, flushPendingQueue]);
+
+  const recordAiDecision = useCallback(
+    async (input: RecordAiDecisionInput): Promise<AiDecisionAuditRecord> => {
+      const nowIso = new Date().toISOString();
+      let remoteAiOutputId = input.aiOutputId || `OUT-${Date.now().toString(36).toUpperCase()}`;
+      let remoteSynced = false;
+
+      if (isOnline && user) {
+        const res = await apiFetchJson<{ id?: string }>('/api/ai-decisions', {
+          method: 'POST',
+          body: JSON.stringify({
+            aiOutputId: input.aiOutputId,
+            module: input.module,
+            prompt: input.prompt,
+            originalOutput: input.originalOutput,
+            decision: input.decision,
+            finalOutput: input.finalOutput,
+          }),
+        });
+        if (res.ok) {
+          remoteSynced = true;
+          setPersistenceNotice(null);
+        } else if (res.offlineFallback) {
+          setPersistenceNotice('Dati locali (offline) — sincronizzazione in coda');
+        }
+      } else {
+        setPersistenceNotice('Dati locali (offline) — sincronizzazione in coda');
+      }
+
+      const record: AiDecisionAuditRecord = {
+        id: `DEC-${Date.now().toString(36).toUpperCase()}-${Math.floor(10 + Math.random() * 89)}`,
+        aiOutputId: remoteAiOutputId,
+        module: input.module,
+        prompt: input.prompt,
+        originalOutput: input.originalOutput,
+        decision: input.decision,
+        finalOutput: input.finalOutput,
+        reviewerName: activeProfile.fullName,
+        reviewerRole: activeProfile.role,
+        decidedAt: nowIso,
+        synced: remoteSynced,
+      };
+
+      const syncEntry = enqueueSyncOperation(
+        'AUDIT_ISO_RETE',
+        `Supervisione AI Act (${input.module}): ${input.decision}`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        aiDecisionAudits: [record, ...prev.aiDecisionAudits].slice(0, 100),
+        syncQueue: remoteSynced ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+
+      return record;
+    },
+    [activeProfile.fullName, activeProfile.role, enqueueSyncOperation, isOnline, user]
+  );
 
   const createBooking = useCallback(
     (input: NewBookingInput): BookingRequest => {
@@ -562,9 +710,17 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       });
 
+      pushRemoteMutation('/api/reservations', 'POST', {
+        structureId: input.agriturismoId,
+        guestName: input.guestName,
+        guestEmail: input.guestEmail,
+        checkIn: input.checkIn,
+        checkOut: kind === 'tavolo' ? input.checkIn : input.checkOut,
+      });
+
       return newBooking;
     },
-    [appState.agriturismi, appState.fidelity.balanceEur, enqueueSyncOperation, isOnline]
+    [appState.agriturismi, appState.fidelity.balanceEur, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const updateBookingStatus = useCallback(
@@ -582,8 +738,12 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ),
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
+
+      pushRemoteMutation(`/api/reservations/${encodeURIComponent(bookingId)}`, 'PATCH', {
+        status,
+      });
     },
-    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const generateSmartLockPin = useCallback(
@@ -613,9 +773,14 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
 
+      pushRemoteMutation(`/api/reservations/${encodeURIComponent(bookingId)}`, 'PATCH', {
+        status: 'confermata',
+        smartLockPin: pin,
+      });
+
       return { pin, expiresAt };
     },
-    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const createTableOrder = useCallback(
@@ -939,8 +1104,13 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ),
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
+
+      pushRemoteMutation(`/api/structures/${encodeURIComponent(agriturismoId)}`, 'PATCH', {
+        status,
+        feePaid,
+      });
     },
-    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const addAgriturismo = useCallback(
@@ -989,8 +1159,16 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         agriturismi: [newStructure, ...prev.agriturismi],
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
+
+      pushRemoteMutation('/api/structures', 'POST', {
+        name: input.name,
+        province: input.province,
+        address: input.municipality,
+        roomsTotal: input.roomsTotal,
+        annualFeeEur: input.annualFeeEur,
+      });
     },
-    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const saveReviewReply = useCallback((reviewId: string, replyDraft: string) => {
@@ -1155,9 +1333,17 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
 
+      pushRemoteMutation('/api/prevalence', 'POST', {
+        structureId: input.agriturismoId,
+        selfProducedPct: input.sourceCategory === 'autoprodotto' ? 100 : 0,
+        larMembersPct: input.sourceCategory === 'soci_lar_dop_igp' ? 100 : 0,
+        thirdPartyPct: input.sourceCategory === 'terzi' ? 100 : 0,
+        period: input.date.slice(0, 7),
+      });
+
       return entry;
     },
-    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const updateIsoChecklistItem = useCallback(
@@ -1207,9 +1393,22 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
 
+      pushRemoteMutation('/api/iso', 'POST', {
+        structureId: input.agriturismoId,
+        isoStandard: input.standard,
+        score: record.scorePct,
+        findings: {
+          readiness: input.reportJson.certificationReadiness,
+          correctiveActions: input.reportJson.correctiveActions,
+        },
+        draftManual: input.reportJson.manualDraftSections
+          .map((s) => `${s.heading}: ${s.content}`)
+          .join('\n\n'),
+      });
+
       return record;
     },
-    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const addCircularWasteEntry = useCallback(
@@ -1828,9 +2027,16 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...prev,
         secureVaultMessages: [...prev.secureVaultMessages, msg],
       }));
+
+      pushRemoteMutation('/api/vault', 'POST', {
+        encryptedPayload: btoa(unescape(encodeURIComponent(msg.content))),
+        iv: `vlt-${now.toString(36)}`,
+        expiresAt: msg.expiresAt,
+      });
+
       return msg;
     },
-    [activeProfile.fullName, activeProfile.role, activeProfile.structureId]
+    [activeProfile.fullName, activeProfile.role, activeProfile.structureId, pushRemoteMutation]
   );
 
   const purgeExpiredVaultMessages = useCallback(() => {
@@ -1890,7 +2096,9 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toggleSimulatedOffline,
       pendingSyncItems,
       lastSyncAt,
+      persistenceNotice,
       syncNow,
+      recordAiDecision,
       createBooking,
       updateBookingStatus,
       generateSmartLockPin,
@@ -1949,7 +2157,9 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toggleSimulatedOffline,
       pendingSyncItems,
       lastSyncAt,
+      persistenceNotice,
       syncNow,
+      recordAiDecision,
       createBooking,
       updateBookingStatus,
       generateSmartLockPin,

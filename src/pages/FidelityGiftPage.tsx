@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Award, CheckCircle2, Gift } from 'lucide-react';
-import { QrCodeGraphic } from '../components/QrCodeGraphic';
+import { QRCodeBlock } from '../components/ui/QRCodeBlock';
 import { useLar } from '../context/LarContext';
 
 export const FidelityGiftPage: React.FC = () => {
@@ -97,10 +97,11 @@ export const FidelityGiftPage: React.FC = () => {
         </div>
 
         <div className="flex justify-center lg:col-span-4 lg:justify-end">
-          <QrCodeGraphic
+          <QRCodeBlock
             value={`LAR-FIDELITY:${appState.fidelity.passportCode}`}
-            size={120}
+            size={160}
             label={appState.fidelity.passportCode}
+            downloadFileName={`lar-fidelity-${appState.fidelity.passportCode}.png`}
           />
         </div>
       </section>

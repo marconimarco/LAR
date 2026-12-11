@@ -48,6 +48,7 @@ export function loadAppState(): LarAppState {
       encryptedDocs: parsed.encryptedDocs ?? [],
       secureVaultMessages: parsed.secureVaultMessages ?? [],
       emergencyCheckedIds: parsed.emergencyCheckedIds ?? [],
+      aiDecisionAudits: parsed.aiDecisionAudits ?? [],
     };
   } catch {
     return INITIAL_APP_STATE;
