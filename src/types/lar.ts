@@ -55,12 +55,15 @@ export interface Agriturismo {
   luggageTransferHub: boolean;
   workation: WorkationSpecs;
   description: string;
+  ragNotes?: string;
   imageUrl: string | null;
 }
 
 export type BookingKind = 'camera' | 'tavolo' | 'workation';
 
 export type BookingStatus = 'in_attesa' | 'confermata' | 'completata';
+
+export type CheckInApprovalStatus = 'non_richiesto' | 'in_attesa_host' | 'approvato';
 
 export interface BookingRequest {
   id: string;
@@ -76,6 +79,10 @@ export interface BookingRequest {
   status: BookingStatus;
   totalEur: number;
   cashbackUsedEur?: number;
+  checkInStatus?: CheckInApprovalStatus;
+  checkInDocumentType?: string;
+  checkInDocumentNumber?: string;
+  checkInRequestedAt?: string;
   smartLockPin?: string;
   smartLockExpiresAt?: string;
   createdAt: string;
@@ -721,6 +728,30 @@ export interface AiDecisionAuditRecord {
   synced: boolean;
 }
 
+export type CopilotDocTopicType = 'agriturismo' | 'evento';
+
+export interface CopilotKnowledgeDoc {
+  id: string;
+  topicType: CopilotDocTopicType;
+  targetName: string;
+  title: string;
+  content: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export type LegalSectionCategory = 'GDPR' | 'AI_ACT' | 'SUPERVISIONE' | 'NIS2';
+
+export interface LegalComplianceSection {
+  id: string;
+  category: LegalSectionCategory;
+  referenceBadge: string;
+  title: string;
+  body: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+
 export interface LarAppState {
   agriturismi: Agriturismo[];
   bookings: BookingRequest[];
@@ -755,4 +786,9 @@ export interface LarAppState {
   secureVaultMessages: SecureVaultMessage[];
   emergencyCheckedIds: string[];
   aiDecisionAudits: AiDecisionAuditRecord[];
+  copilotDocs: CopilotKnowledgeDoc[];
+  legalSections: LegalComplianceSection[];
+  legalLastCheckedAt?: string;
+  nis2LastRuleCheckAt?: string;
+  nis2RuleCheckSummary?: string;
 }

@@ -1,0 +1,157 @@
+import 'dotenv/config';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { INITIAL_AGRITURISMI, INITIAL_BOOKINGS, MENU_DISHES } from '../data/seedData.ts';
+import { getDbPool, isDatabaseConfigured, verifyDatabaseConnection } from './db.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+export async function runMigrationsAndSeed(): Promise<{
+  migrated: boolean;
+  tables: string[];
+  seededStructures: number;
+  error?: string;
+}> {
+  if (!isDatabaseConfigured()) {
+    return {
+      migrated: false,
+      tables: [],
+      seededStructures: 0,
+      error: 'DATABASE_URL non configurata nell’ambiente.',
+    };
+  }
+
+  const pool = getDbPool();
+  const migrationPath = path.resolve(__dirname, '../../migrations/001_init.sql');
+  const sql = fs.readFileSync(migrationPath, 'utf8');
+
+  await pool.query(sql);
+
+  let seededStructures = 0;
+  const countRes = await pool.query<{ total: string }>('SELECT COUNT(*)::text AS total FROM structures');
+  const existingCount = Number(countRes.rows[0]?.total ?? 0);
+
+  if (existingCount === 0) {
+    const slugToUuid = new Map<string, string>();
+    for (const agri of INITIAL_AGRITURISMI) {
+      const inserted = await pool.query<{ id: string }>(
+        `INSERT INTO structures (
+          slug, name, province, address, municipality, owner_name, status,
+          rooms_total, rooms_occupied, annual_fee_eur, fee_paid, monthly_revenue_eur,
+          price_per_night_eur, certifications, specialties, experiences, allergen_options,
+          ebike_charging, luggage_transfer_hub, workation_json, description, rag_notes, image_url
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20::jsonb, $21, $22, $23)
+        ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name
+        RETURNING id`,
+        [
+          agri.id,
+          agri.name,
+          agri.province,
+          agri.municipality,
+          agri.municipality,
+          agri.ownerName,
+          agri.status,
+          agri.roomsTotal,
+          agri.roomsOccupied,
+          agri.annualFeeEur,
+          agri.feePaid,
+          agri.monthlyRevenueEur,
+          agri.pricePerNightEur,
+          agri.certifications,
+          agri.specialties,
+          agri.experiences,
+          agri.allergenOptions,
+          agri.ebikeCharging,
+          agri.luggageTransferHub,
+          JSON.stringify(agri.workation),
+          agri.description,
+          agri.ragNotes ?? '',
+          agri.imageUrl,
+        ]
+      );
+      if (inserted.rows[0]?.id) {
+        slugToUuid.set(agri.id, inserted.rows[0].id);
+        seededStructures += 1;
+      }
+    }
+
+    for (const dish of MENU_DISHES) {
+      const structureUuid = slugToUuid.get(dish.agriturismoId);
+      if (!structureUuid) continue;
+      await pool.query(
+        `INSERT INTO menu_items (
+          structure_id, course, name, description, title_json, description_json,
+          allergens, price_cents, suggested_wine_id, language
+        )
+        VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8, $9, 'it')`,
+        [
+          structureUuid,
+          dish.course,
+          dish.title.it,
+          dish.description.it,
+          JSON.stringify(dish.title),
+          JSON.stringify(dish.description),
+          dish.allergens,
+          Math.round(dish.priceEur * 100),
+          dish.suggestedWineId,
+        ]
+      );
+    }
+
+    for (const booking of INITIAL_BOOKINGS) {
+      const structureUuid = slugToUuid.get(booking.agriturismoId);
+      if (!structureUuid) continue;
+      await pool.query(
+        `INSERT INTO reservations (
+          external_code, structure_id, kind, guest_name, guest_email,
+          check_in, check_out, guests_count, experience_selected, total_eur,
+          check_in_status, status
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        ON CONFLICT (external_code) DO NOTHING`,
+        [
+          booking.id,
+          structureUuid,
+          booking.kind,
+          booking.guestName,
+          booking.guestEmail,
+          booking.checkIn,
+          booking.checkOut,
+          booking.guestsCount,
+          booking.experienceSelected,
+          booking.totalEur,
+          booking.checkInStatus ?? 'non_richiesto',
+          booking.status,
+        ]
+      );
+    }
+  }
+
+  const health = await verifyDatabaseConnection();
+  return {
+    migrated: health.connected,
+    tables: health.tables,
+    seededStructures,
+    error: health.error,
+  };
+}
+
+const isDirectExecution =
+  typeof process !== 'undefined' &&
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === path.resolve(__filename);
+
+if (isDirectExecution) {
+  runMigrationsAndSeed()
+    .then((result) => {
+      console.log('Risultato migrazione PostgreSQL:', JSON.stringify(result, null, 2));
+      process.exit(result.migrated ? 0 : 1);
+    })
+    .catch((err) => {
+      console.error('Migrazione PostgreSQL fallita:', err);
+      process.exit(1);
+    });
+}

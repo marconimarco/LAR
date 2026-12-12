@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { Check, Plus, X } from 'lucide-react';
+import { Check, Database, Plus, X } from 'lucide-react';
 import { useLar } from '../context/LarContext';
-import type { AgriturismoStatus, EmiliaProvince } from '../types/lar';
+import type { Agriturismo, AgriturismoStatus, EmiliaProvince } from '../types/lar';
 
 export const AdminStructuresPage: React.FC = () => {
-  const { appState, updateAgriturismoStatus, addAgriturismo } = useLar();
+  const { appState, updateAgriturismoStatus, updateAgriturismoRag, addAgriturismo } = useLar();
   const [showAddForm, setShowAddForm] = useState(false);
   const [name, setName] = useState('');
   const [province, setProvince] = useState<EmiliaProvince>('BO');
@@ -14,6 +14,45 @@ export const AdminStructuresPage: React.FC = () => {
   const [annualFeeEur, setAnnualFeeEur] = useState(650);
   const [pricePerNightEur, setPricePerNightEur] = useState(115);
   const [description, setDescription] = useState('');
+
+  // Editor RAG per singola struttura
+  const [editingRagTarget, setEditingRagTarget] = useState<Agriturismo | null>(null);
+  const [editDescription, setEditDescription] = useState('');
+  const [editRagNotes, setEditRagNotes] = useState('');
+  const [editSpecialties, setEditSpecialties] = useState('');
+  const [editAllergens, setEditAllergens] = useState('');
+  const [editPrice, setEditPrice] = useState(110);
+  const [ragFeedback, setRagFeedback] = useState<string | null>(null);
+
+  const openRagEditor = (item: Agriturismo) => {
+    setEditingRagTarget(item);
+    setEditDescription(item.description);
+    setEditRagNotes(item.ragNotes ?? '');
+    setEditSpecialties(item.specialties.join(', '));
+    setEditAllergens(item.allergenOptions.join(', '));
+    setEditPrice(item.pricePerNightEur);
+    setRagFeedback(null);
+  };
+
+  const handleSaveRag = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!editingRagTarget) return;
+    updateAgriturismoRag(editingRagTarget.id, {
+      description: editDescription.trim(),
+      ragNotes: editRagNotes.trim(),
+      specialties: editSpecialties
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+      allergenOptions: editAllergens
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+      pricePerNightEur: Math.max(40, Number(editPrice) || editingRagTarget.pricePerNightEur),
+    });
+    setRagFeedback(`Scheda e base conoscenza RAG salvate per ${editingRagTarget.name}.`);
+    setEditingRagTarget(null);
+  };
 
   const handleCreate = (event: React.FormEvent) => {
     event.preventDefault();
@@ -46,7 +85,7 @@ export const AdminStructuresPage: React.FC = () => {
             Gestione Strutture &amp; Quote Consortili
           </h1>
           <p className="mt-1 text-sm text-[#596157]">
-            Amministrazione soci, stato di abilitazione nella rete pubblica e regolarità dei versamenti annuali.
+            Amministrazione soci, stato di abilitazione nella rete pubblica, dati RAG per AI Concierge e regolarità dei versamenti annuali.
           </p>
         </div>
         <button
@@ -58,6 +97,12 @@ export const AdminStructuresPage: React.FC = () => {
           Aggiungi associato
         </button>
       </div>
+
+      {ragFeedback && (
+        <div className="rounded-xl border border-[#2e5a27]/30 bg-[#eef3ec] p-4 text-xs text-[#2e5a27]">
+          {ragFeedback}
+        </div>
+      )}
 
       {showAddForm && (
         <form
@@ -161,6 +206,17 @@ export const AdminStructuresPage: React.FC = () => {
               />
             </div>
           </div>
+          <div>
+            <label className="block text-xs font-medium text-[#1f261e]">
+              Descrizione iniziale (usata anche da AI Concierge RAG)
+            </label>
+            <textarea
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+            />
+          </div>
           <div className="flex justify-end gap-3">
             <button
               type="button"
@@ -174,6 +230,103 @@ export const AdminStructuresPage: React.FC = () => {
               className="rounded-lg bg-[#2e5a27] px-5 py-2 text-xs font-medium text-[#faf8f5]"
             >
               Salva associato
+            </button>
+          </div>
+        </form>
+      )}
+
+      {editingRagTarget && (
+        <form
+          onSubmit={handleSaveRag}
+          className="space-y-4 rounded-2xl border border-[#2e5a27]/40 bg-white p-6"
+        >
+          <div className="flex items-center justify-between border-b border-[#e4dfd5] pb-3">
+            <div className="flex items-center gap-2">
+              <Database className="h-4 w-4 text-[#2e5a27]" />
+              <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
+                Aggiorna Contenuti &amp; RAG AI Concierge — {editingRagTarget.name}
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => setEditingRagTarget(null)}
+              aria-label="Chiudi editor RAG"
+              className="rounded-lg p-1 text-[#596157] hover:bg-[#f3efe8]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div>
+              <label className="block text-xs font-medium text-[#1f261e]">Tariffa notte (€)</label>
+              <input
+                type="number"
+                min={40}
+                value={editPrice}
+                onChange={(e) => setEditPrice(Number(e.target.value))}
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#1f261e]">
+                Specialità (separate da virgola)
+              </label>
+              <input
+                type="text"
+                value={editSpecialties}
+                onChange={(e) => setEditSpecialties(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#1f261e]">
+                Allergeni / Diete (separate da virgola)
+              </label>
+              <input
+                type="text"
+                value={editAllergens}
+                onChange={(e) => setEditAllergens(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#1f261e]">Descrizione pubblica</label>
+            <textarea
+              rows={2}
+              value={editDescription}
+              onChange={(e) => setEditDescription(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#1f261e]">
+              Note RAG per AI Concierge (orari cantina, eventi, info ospiti)
+            </label>
+            <textarea
+              rows={2}
+              value={editRagNotes}
+              onChange={(e) => setEditRagNotes(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div className="flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => setEditingRagTarget(null)}
+              className="rounded-lg border border-[#e4dfd5] bg-white px-4 py-2 text-xs font-medium"
+            >
+              Annulla
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-[#2e5a27] px-5 py-2 text-xs font-medium text-[#faf8f5]"
+            >
+              Salva dati RAG
             </button>
           </div>
         </form>
@@ -231,18 +384,28 @@ export const AdminStructuresPage: React.FC = () => {
                     </select>
                   </td>
                   <td className="px-6 py-3.5 text-right">
-                    {!item.feePaid ? (
+                    <div className="flex flex-wrap justify-end gap-2">
                       <button
                         type="button"
-                        onClick={() => updateAgriturismoStatus(item.id, item.status, true)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#2e5a27] px-3 py-1.5 text-xs font-medium text-[#faf8f5] whitespace-nowrap"
+                        onClick={() => openRagEditor(item)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#2e5a27]/30 bg-[#eef3ec] px-2.5 py-1.5 text-xs font-medium text-[#2e5a27] hover:bg-[#e0ebe0] whitespace-nowrap"
                       >
-                        <Check className="h-3.5 w-3.5" />
-                        Registra saldo
+                        <Database className="h-3.5 w-3.5" />
+                        RAG AI
                       </button>
-                    ) : (
-                      <span className="text-xs text-[#596157]">In regola</span>
-                    )}
+                      {!item.feePaid ? (
+                        <button
+                          type="button"
+                          onClick={() => updateAgriturismoStatus(item.id, item.status, true)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#2e5a27] px-3 py-1.5 text-xs font-medium text-[#faf8f5] whitespace-nowrap"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          Registra saldo
+                        </button>
+                      ) : (
+                        <span className="self-center text-xs text-[#596157]">In regola</span>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

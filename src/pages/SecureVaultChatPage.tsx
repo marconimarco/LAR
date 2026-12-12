@@ -153,7 +153,7 @@ export const SecureVaultChatPage: React.FC = () => {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-xs font-semibold tracking-wide text-[#b85d3b] uppercase">
-              Modulo F · Riservato Direttivo & Titolari
+              Modulo F · Riservato Direttivo, Titolari &amp; Staff L.A.R.
             </p>
             <h1 className="mt-1 font-serif text-3xl font-semibold text-[#1f261e]">
               L.A.R. Secure Vault (Chat Effimera Anti-Screenshot)

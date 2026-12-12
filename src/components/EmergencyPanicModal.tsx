@@ -58,8 +58,8 @@ const SCENARIOS: ScenarioConfig[] = [
     id: 'ospiti',
     label: 'Emergenza Ospiti',
     subtitle: 'Malore, evacuazione camere o emergenza sanitaria in struttura',
-    targetRoute: '/checkin-ospite',
-    targetLabel: 'Verifica Presenze / PIN',
+    targetRoute: '/operazioni',
+    targetLabel: 'Apri Registro Presenze & PIN',
     steps: [
       {
         id: 'osp-1',

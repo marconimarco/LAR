@@ -1,11 +1,22 @@
-import React, { useState } from 'react';
-import { BatteryCharging, Bike, CalendarCheck, CheckCircle2, HeartHandshake, Luggage } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  BatteryCharging,
+  Bike,
+  CalendarCheck,
+  CheckCircle2,
+  HeartHandshake,
+  Luggage,
+} from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { QRCodeBlock } from '../components/ui/QRCodeBlock';
 import { useLar } from '../context/LarContext';
 import { FARM_EVENTS } from '../data/seedData';
 import type { AdoptionKind } from '../types/lar';
+import { withBasePath } from '../utils/assetUrl';
 
 export const ExperiencesCyclingPage: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const {
     appState,
     createAdoption,
@@ -14,13 +25,17 @@ export const ExperiencesCyclingPage: React.FC = () => {
   } = useLar();
 
   const [activeTab, setActiveTab] = useState<'adozioni' | 'eventi' | 'cicloturismo'>('adozioni');
+  const highlightedCertCode = searchParams.get('cert')?.trim() ?? '';
 
   // Form Adozioni
   const [kind, setKind] = useState<AdoptionKind>('Filare');
   const [agriturismoId, setAgriturismoId] = useState(appState.agriturismi[0].id);
   const [adopterName, setAdopterName] = useState('Chiara Lombardi');
   const [dedication, setDedication] = useState('Per ricordare l’autunno tra le vigne emiliane');
-  const [adoptionFeedback, setAdoptionFeedback] = useState<string | null>(null);
+  const [adoptionFeedback, setAdoptionFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
 
   // Form Trasporto Bagagli
   const [fromFarm, setFromFarm] = useState('Podere San Giorgio');
@@ -31,17 +46,49 @@ export const ExperiencesCyclingPage: React.FC = () => {
   const [routeName, setRouteName] = useState('Ciclovia del Sole · Pianura Bolognese - Argenta');
   const [luggageFeedback, setLuggageFeedback] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (highlightedCertCode) {
+      setActiveTab('adozioni');
+    }
+  }, [highlightedCertCode]);
+
+  const verifiedCert = highlightedCertCode
+    ? appState.adoptions.find(
+        (a) => a.certificateCode.toUpperCase() === highlightedCertCode.toUpperCase()
+      ) ?? null
+    : null;
+
   const handleAdopt = (event: React.FormEvent) => {
     event.preventDefault();
+    const cleanName = (adopterName.trim() || 'Ospite L.A.R.').toLowerCase();
+    const cleanDedication = (dedication.trim() || 'Sostegno agricoltura biologica').toLowerCase();
+
+    const duplicate = appState.adoptions.find(
+      (a) =>
+        a.kind === kind &&
+        a.agriturismoId === agriturismoId &&
+        a.adopterName.trim().toLowerCase() === cleanName &&
+        a.dedication.trim().toLowerCase() === cleanDedication
+    );
+
+    if (duplicate) {
+      setAdoptionFeedback({
+        ok: false,
+        message: `Questo certificato (${duplicate.certificateCode}) è già stato generato per ${duplicate.adopterName}. Cambia intestatario, dedica o tipologia per crearne uno nuovo.`,
+      });
+      return;
+    }
+
     const created = createAdoption({
       kind,
       agriturismoId,
       adopterName: adopterName.trim() || 'Ospite L.A.R.',
       dedication: dedication.trim() || 'Sostegno agricoltura biologica',
     });
-    setAdoptionFeedback(
-      `Certificato ${created.certificateCode} emesso per ${created.kind} presso ${created.agriturismoName}!`
-    );
+    setAdoptionFeedback({
+      ok: true,
+      message: `Certificato ${created.certificateCode} emesso per ${created.kind} presso ${created.agriturismoName}!`,
+    });
   };
 
   const handleLuggageSubmit = (event: React.FormEvent) => {
@@ -72,7 +119,7 @@ export const ExperiencesCyclingPage: React.FC = () => {
             Adozioni Rurali, Eventi &amp; Cicloturismo
           </h1>
           <p className="mt-1 text-sm text-[#596157]">
-            Adotta un filare o un alveare con certificato digitale, partecipa alle fattorie didattiche e pianifica le tappe e-bike con navetta bagagli tra soci.
+            Adotta un filare o un alveare con certificato digitale verificabile via QR, partecipa alle fattorie didattiche e pianifica le tappe e-bike con navetta bagagli tra soci.
           </p>
         </div>
 
@@ -108,130 +155,193 @@ export const ExperiencesCyclingPage: React.FC = () => {
       </div>
 
       {activeTab === 'adozioni' && (
-        <div className="grid gap-8 lg:grid-cols-12">
-          <form
-            onSubmit={handleAdopt}
-            className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-5"
-          >
-            <div className="flex items-center gap-2 border-b border-[#e4dfd5] pb-3">
-              <HeartHandshake className="h-4 w-4 text-[#2e5a27]" />
-              <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
-                Sostieni un progetto agricolo
-              </h2>
+        <div className="space-y-6">
+          {highlightedCertCode && (
+            <div className="rounded-2xl border border-[#2e5a27]/40 bg-[#eef3ec] p-5">
+              {verifiedCert ? (
+                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                  <div>
+                    <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2e5a27]">
+                      <CheckCircle2 className="h-4 w-4" />
+                      Certificato Digitale L.A.R. Verificato via QR
+                    </p>
+                    <h2 className="mt-1 font-serif text-xl font-semibold text-[#1f261e]">
+                      {verifiedCert.certificateCode} · {verifiedCert.kind} presso {verifiedCert.agriturismoName}
+                    </h2>
+                    <p className="mt-1 text-xs text-[#1f261e]">
+                      Intestato a <strong>{verifiedCert.adopterName}</strong> · Dedica: «{verifiedCert.dedication}» · Ricompensa: {verifiedCert.rewardIncluded}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSearchParams({})}
+                    className="rounded-lg border border-[#2e5a27]/30 bg-white px-3 py-1.5 text-xs font-medium text-[#2e5a27] whitespace-nowrap"
+                  >
+                    Chiudi verifica
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-3 text-xs text-[#94482c]">
+                  <span>
+                    Codice certificato <code className="font-mono font-semibold">{highlightedCertCode}</code> non trovato in questo dispositivo.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSearchParams({})}
+                    className="underline"
+                  >
+                    Chiudi
+                  </button>
+                </div>
+              )}
             </div>
+          )}
 
-            <div className="grid grid-cols-3 gap-2">
-              {(['Filare', 'Alveare', 'Albero'] as AdoptionKind[]).map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setKind(k)}
-                  className={`rounded-xl border p-3 text-center text-xs transition-colors ${
-                    kind === k
-                      ? 'border-[#2e5a27] bg-[#eef3ec] font-semibold text-[#2e5a27]'
-                      : 'border-[#e4dfd5] bg-[#faf8f5] text-[#596157]'
+          <div className="grid gap-8 lg:grid-cols-12">
+            <form
+              onSubmit={handleAdopt}
+              className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-5"
+            >
+              <div className="flex items-center gap-2 border-b border-[#e4dfd5] pb-3">
+                <HeartHandshake className="h-4 w-4 text-[#2e5a27]" />
+                <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
+                  Sostieni un progetto agricolo
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                {(['Filare', 'Alveare', 'Albero'] as AdoptionKind[]).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setKind(k)}
+                    className={`rounded-xl border p-3 text-center text-xs transition-colors ${
+                      kind === k
+                        ? 'border-[#2e5a27] bg-[#eef3ec] font-semibold text-[#2e5a27]'
+                        : 'border-[#e4dfd5] bg-[#faf8f5] text-[#596157]'
+                    }`}
+                  >
+                    <div>{k}</div>
+                    <div className="mt-1 font-mono tabular-nums">
+                      € {k === 'Alveare' ? 120 : k === 'Filare' ? 90 : 75}
+                    </div>
+                  </button>
+                ))}
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#1f261e]">
+                  Agriturismo custode
+                </label>
+                <select
+                  value={agriturismoId}
+                  onChange={(e) => setAgriturismoId(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+                >
+                  {appState.agriturismi.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({a.province})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#1f261e]">
+                  Intestatario certificato
+                </label>
+                <input
+                  required
+                  type="text"
+                  value={adopterName}
+                  onChange={(e) => setAdopterName(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#1f261e]">
+                  Dedica per targa in azienda
+                </label>
+                <input
+                  required
+                  type="text"
+                  value={dedication}
+                  onChange={(e) => setDedication(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+                />
+              </div>
+
+              {adoptionFeedback && (
+                <div
+                  className={`flex items-start gap-2 rounded-lg p-3 text-xs ${
+                    adoptionFeedback.ok
+                      ? 'bg-[#eef3ec] text-[#2e5a27]'
+                      : 'bg-[#f9efe9] text-[#94482c]'
                   }`}
                 >
-                  <div>{k}</div>
-                  <div className="mt-1 font-mono tabular-nums">
-                    € {k === 'Alveare' ? 120 : k === 'Filare' ? 90 : 75}
-                  </div>
-                </button>
-              ))}
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[#1f261e]">
-                Agriturismo custode
-              </label>
-              <select
-                value={agriturismoId}
-                onChange={(e) => setAgriturismoId(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
-              >
-                {appState.agriturismi.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name} ({a.province})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[#1f261e]">
-                Intestatario certificato
-              </label>
-              <input
-                required
-                type="text"
-                value={adopterName}
-                onChange={(e) => setAdopterName(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[#1f261e]">
-                Dedica per targa in azienda
-              </label>
-              <input
-                required
-                type="text"
-                value={dedication}
-                onChange={(e) => setDedication(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
-              />
-            </div>
-
-            {adoptionFeedback && (
-              <p className="rounded-lg bg-[#eef3ec] p-3 text-xs text-[#2e5a27]">
-                {adoptionFeedback}
-              </p>
-            )}
-
-            <button
-              type="submit"
-              className="w-full rounded-lg bg-[#2e5a27] px-4 py-2.5 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c]"
-            >
-              Adotta e genera Certificato Digitale
-            </button>
-          </form>
-
-          {/* Certificati Digitali emessi */}
-          <div className="space-y-4 lg:col-span-7">
-            <h2 className="font-serif text-xl font-semibold text-[#1f261e]">
-              I tuoi Certificati Digitali L.A.R.
-            </h2>
-            {appState.adoptions.map((adoption) => (
-              <article
-                key={adoption.id}
-                className="flex flex-col justify-between gap-4 rounded-2xl border border-[#2e5a27]/30 bg-white p-6 sm:flex-row sm:items-center"
-              >
-                <div className="space-y-1.5">
-                  <p className="font-mono text-xs font-semibold text-[#b85d3b]">
-                    {adoption.certificateCode} · Adozione {adoption.kind}
-                  </p>
-                  <h3 className="font-serif text-xl font-semibold text-[#1f261e]">
-                    {adoption.agriturismoName}
-                  </h3>
-                  <p className="text-sm text-[#1f261e]">
-                    Custodito per: <strong>{adoption.adopterName}</strong>
-                  </p>
-                  <p className="text-xs italic text-[#596157]">“{adoption.dedication}”</p>
-                  <p className="pt-1 text-xs text-[#2e5a27]">
-                    Ricompensa inclusa: {adoption.rewardIncluded}
-                  </p>
+                  {adoptionFeedback.ok ? (
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                  ) : (
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  )}
+                  <span>{adoptionFeedback.message}</span>
                 </div>
-                <div className="shrink-0">
-                  <QRCodeBlock
-                    value={`LAR-ADOPTION:${adoption.certificateCode}`}
-                    size={150}
-                    label="Verifica Certificato"
-                    downloadFileName={`certificato-${adoption.certificateCode}.png`}
-                  />
-                </div>
-              </article>
-            ))}
+              )}
+
+              <button
+                type="submit"
+                className="w-full rounded-lg bg-[#2e5a27] px-4 py-2.5 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c]"
+              >
+                Adotta e genera Certificato Digitale
+              </button>
+            </form>
+
+            {/* Certificati Digitali emessi */}
+            <div className="space-y-4 lg:col-span-7">
+              <h2 className="font-serif text-xl font-semibold text-[#1f261e]">
+                I tuoi Certificati Digitali L.A.R.
+              </h2>
+              {appState.adoptions.map((adoption) => {
+                const isSelected =
+                  highlightedCertCode.toUpperCase() === adoption.certificateCode.toUpperCase();
+                return (
+                  <article
+                    key={adoption.id}
+                    className={`flex flex-col justify-between gap-4 rounded-2xl border bg-white p-6 sm:flex-row sm:items-center ${
+                      isSelected ? 'border-[#2e5a27] ring-2 ring-[#2e5a27]/20' : 'border-[#2e5a27]/30'
+                    }`}
+                  >
+                    <div className="space-y-1.5">
+                      <p className="font-mono text-xs font-semibold text-[#b85d3b]">
+                        {adoption.certificateCode} · Adozione {adoption.kind}
+                      </p>
+                      <h3 className="font-serif text-xl font-semibold text-[#1f261e]">
+                        {adoption.agriturismoName}
+                      </h3>
+                      <p className="text-sm text-[#1f261e]">
+                        Custodito per: <strong>{adoption.adopterName}</strong>
+                      </p>
+                      <p className="text-xs italic text-[#596157]">“{adoption.dedication}”</p>
+                      <p className="pt-1 text-xs text-[#2e5a27]">
+                        Ricompensa inclusa: {adoption.rewardIncluded}
+                      </p>
+                    </div>
+                    <div className="shrink-0">
+                      <QRCodeBlock
+                        key={adoption.id}
+                        value={`${window.location.origin}${withBasePath(
+                          `esperienze-ciclo?cert=${encodeURIComponent(adoption.certificateCode)}`
+                        )}`}
+                        size={150}
+                        label="Verifica Certificato"
+                        downloadFileName={`certificato-${adoption.certificateCode}.png`}
+                      />
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}
@@ -313,7 +423,6 @@ export const ExperiencesCyclingPage: React.FC = () => {
                 role="img"
                 aria-label="Mappa cicloturistica delle tappe agrituristiche L.A.R. in Emilia-Romagna"
               >
-                {/* Linea Ciclovia */}
                 <path
                   d="M 80 140 Q 250 75 430 115 T 820 130"
                   fill="none"
@@ -321,7 +430,6 @@ export const ExperiencesCyclingPage: React.FC = () => {
                   strokeWidth="4"
                   strokeDasharray="8 6"
                 />
-                {/* Linea secondaria Calanchi */}
                 <path
                   d="M 430 115 Q 590 185 760 175"
                   fill="none"
@@ -329,7 +437,6 @@ export const ExperiencesCyclingPage: React.FC = () => {
                   strokeWidth="3"
                 />
 
-                {/* Nodi Tappa */}
                 {[
                   { x: 95, y: 140, label: 'Corte dei Colli & Gravel (PC)', sub: 'E-Bike · Bagagli' },
                   { x: 255, y: 98, label: 'Podere Parmigiano (PR)', sub: 'Hub Bagagli' },

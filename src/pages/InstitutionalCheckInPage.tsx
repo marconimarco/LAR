@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Download, FileText, Sparkles, Upload } from 'lucide-react';
 import { useLar } from '../context/LarContext';
 import { callAI } from '../services/aiService';
@@ -94,7 +94,19 @@ ${rows}
 
 export const InstitutionalCheckInPage: React.FC = () => {
   const { activeProfile, appState, addInstitutionalRecord, isOnline } = useLar();
-  const myStructureId = activeProfile.structureId ?? appState.agriturismi[0].id;
+  const isMemberLocked = activeProfile.role === 'member' && Boolean(activeProfile.structureId);
+  const [selectedStructureId, setSelectedStructureId] = useState<string>(
+    activeProfile.structureId ?? appState.agriturismi[0]?.id ?? ''
+  );
+
+  useEffect(() => {
+    const nextId = activeProfile.structureId ?? appState.agriturismi[0]?.id ?? '';
+    if (nextId) {
+      setSelectedStructureId(nextId);
+    }
+  }, [activeProfile.structureId, appState.agriturismi]);
+
+  const myStructureId = selectedStructureId || appState.agriturismi[0].id;
 
   const [rawDocText, setRawDocText] = useState(SAMPLE_DOC_IT);
   const [imageBase64, setImageBase64] = useState<string | undefined>(undefined);
@@ -245,9 +257,12 @@ export const InstitutionalCheckInPage: React.FC = () => {
     );
   };
 
-  const visibleRecords = activeProfile.structureId
-    ? appState.institutionalRecords.filter((r) => r.agriturismoId === activeProfile.structureId)
-    : appState.institutionalRecords;
+  const selectedStructure =
+    appState.agriturismi.find((a) => a.id === myStructureId) ?? appState.agriturismi[0];
+
+  const visibleRecords = appState.institutionalRecords.filter(
+    (r) => r.agriturismoId === myStructureId
+  );
 
   return (
     <div className="space-y-8">
@@ -264,7 +279,20 @@ export const InstitutionalCheckInPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <select
+            aria-label="Struttura Questura e ISTAT"
+            value={myStructureId}
+            onChange={(e) => setSelectedStructureId(e.target.value)}
+            disabled={isMemberLocked}
+            className="rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs font-medium text-[#1f261e] disabled:opacity-75"
+          >
+            {appState.agriturismi.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name} ({a.province})
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             onClick={() =>
@@ -296,8 +324,8 @@ export const InstitutionalCheckInPage: React.FC = () => {
         </div>
       </div>
 
-      <div className="rounded-xl border border-[#b85d3b]/30 bg-[#f9efe9] px-4 py-3 text-xs text-[#94482c]">
-        <strong>Nota Integrazione Istituzionale:</strong> l’invio telematico diretto ai Web Service Questura <em>Alloggiati Web</em> e Regione Emilia-Romagna <em>Ross 1000</em> richiede certificati server accreditati; questa PWA genera localmente i tracciati pre-caricamento (<code className="font-mono">.txt</code> / <code className="font-mono">.xml</code>) previa revisione umana obbligatoria.
+      <div className="rounded-xl border border-[#b85d3b]/30 bg-[#f9efe9] px-4 py-3 text-xs leading-relaxed text-[#94482c]">
+        <strong>Come funziona l’invio istituzionale &amp; Sicurezza Demo:</strong> la legge NON prevede l’invio via email. Il proprietario carica i dati nel portale ufficiale Questura <em>Alloggiati Web</em> tramite tracciato <code className="font-mono">.txt</code> (o Web Service con certificato digitale personale PKI) e trasmette il file <code className="font-mono">.xml</code> al sistema regionale ISTAT <em>Ross 1000</em>. <strong>In questa versione demo non viene trasmesso alcun dato (né reale né finto) a Questura o ISTAT</strong>: i pulsanti in alto scaricano i file solo sul tuo computer locale.
       </div>
 
       <div className="grid gap-8 lg:grid-cols-12">
@@ -547,7 +575,7 @@ export const InstitutionalCheckInPage: React.FC = () => {
       <section className="rounded-2xl border border-[#e4dfd5] bg-white">
         <div className="border-b border-[#e4dfd5] px-6 py-4">
           <h2 className="font-serif text-xl font-semibold text-[#1f261e]">
-            Schedine registrate ({visibleRecords.length})
+            Schedine registrate · {selectedStructure.name} ({visibleRecords.length})
           </h2>
         </div>
         <div className="overflow-x-auto">

@@ -42,7 +42,10 @@ export const EquipmentMaintenancePage: React.FC = () => {
   const myStructure =
     appState.agriturismi.find((a) => a.id === activeProfile.structureId) ?? appState.agriturismi[0];
 
-  const [activeTab, setActiveTab] = useState<'manutenzioni' | 'sharing'>('manutenzioni');
+  const isStaff = activeProfile.role === 'staff';
+  const [activeTab, setActiveTab] = useState<'manutenzioni' | 'sharing'>(
+    isStaff ? 'sharing' : 'manutenzioni'
+  );
 
   // Form nuova manutenzione
   const [assetName, setAssetName] = useState<string>('');
@@ -96,7 +99,7 @@ export const EquipmentMaintenancePage: React.FC = () => {
 
   const handleAddMaintenance = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!assetName.trim()) return;
+    if (isStaff || !assetName.trim()) return;
     const created = addMaintenanceItem({
       agriturismoId: myStructure.id,
       assetName,
@@ -113,6 +116,7 @@ export const EquipmentMaintenancePage: React.FC = () => {
 
   const handleBookEquipment = (event: React.FormEvent) => {
     event.preventDefault();
+    if (isStaff) return;
     const target = SHARED_EQUIPMENT_CATALOG.find((e) => e.id === selectedEquipmentId);
     if (!target || !purpose.trim()) return;
     const created = bookSharedEquipment({
@@ -130,73 +134,120 @@ export const EquipmentMaintenancePage: React.FC = () => {
     setPurpose('');
   };
 
+  const activeLoansCount = appState.equipmentBookings.filter((b) => b.status === 'prenotata').length;
+  const returnedLoansCount = appState.equipmentBookings.filter((b) => b.status === 'restituita').length;
+  const lentToOthers = appState.equipmentBookings.filter(
+    (b) => b.ownerAgriturismoName === myStructure.name
+  );
+  const borrowedByUs = appState.equipmentBookings.filter(
+    (b) => b.borrowerAgriturismoName === myStructure.name
+  );
+
   return (
     <div className="space-y-8">
       <div className="flex flex-col justify-between gap-4 border-b border-[#e4dfd5] pb-5 lg:flex-row lg:items-end">
         <div>
           <p className="text-xs font-medium text-[#b85d3b]">
-            Modulo E · Continuità Impianti &amp; Parco Macchine Condiviso
+            Modulo E · {isStaff ? 'Panoramica Parco Macchine Condiviso' : 'Continuità Impianti & Parco Macchine Condiviso'}
           </p>
           <h1 className="mt-1 font-serif text-3xl font-semibold text-[#1f261e]">
-            Sharing Attrezzature &amp; Manutenzioni
+            {isStaff
+              ? 'Panoramica Scambi Attrezzature tra Agriturismi'
+              : 'Sharing Attrezzature & Manutenzioni'}
           </h1>
           <p className="mt-1 text-sm text-[#596157]">
-            Scadenzario manutenzioni impianti e mezzi agricoli con prenotazione attrezzature condivise tra agriturismi vicini.
+            {isStaff
+              ? 'Monitoraggio in sola lettura dei mezzi condivisi tra i proprietari della rete L.A.R. e dei prestiti in corso.'
+              : 'Scadenzario manutenzioni impianti e mezzi agricoli con prenotazione attrezzature condivise tra agriturismi vicini.'}
           </p>
         </div>
 
-        <div className="flex rounded-xl border border-[#e4dfd5] bg-white p-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => setActiveTab('manutenzioni')}
-            className={`rounded-lg px-3 py-2 text-xs font-medium ${
-              activeTab === 'manutenzioni' ? 'bg-[#2e5a27] text-[#faf8f5]' : 'text-[#596157]'
-            }`}
-          >
-            Scadenze Manutenzioni ({visibleMaintenance.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('sharing')}
-            className={`rounded-lg px-3 py-2 text-xs font-medium ${
-              activeTab === 'sharing' ? 'bg-[#2e5a27] text-[#faf8f5]' : 'text-[#596157]'
-            }`}
-          >
-            Sharing Attrezzature ({SHARED_EQUIPMENT_CATALOG.length})
-          </button>
-        </div>
+        {!isStaff && (
+          <div className="flex rounded-xl border border-[#e4dfd5] bg-white p-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setActiveTab('manutenzioni')}
+              className={`rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap ${
+                activeTab === 'manutenzioni' ? 'bg-[#2e5a27] text-[#faf8f5]' : 'text-[#596157]'
+              }`}
+            >
+              Scadenze Manutenzioni ({visibleMaintenance.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('sharing')}
+              className={`rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap ${
+                activeTab === 'sharing' ? 'bg-[#2e5a27] text-[#faf8f5]' : 'text-[#596157]'
+              }`}
+            >
+              Sharing Attrezzature ({SHARED_EQUIPMENT_CATALOG.length})
+            </button>
+          </div>
+        )}
       </div>
 
       {/* KPI Riepilogo */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div
-          className={`rounded-2xl border p-5 ${
-            counts.overdue > 0 ? 'border-[#b85d3b] bg-[#f9efe9]' : 'border-[#e4dfd5] bg-white'
-          }`}
-        >
-          <p className="text-xs font-medium text-[#596157]">Manutenzioni Scadute</p>
-          <p className="mt-2 font-mono text-2xl font-semibold text-[#b85d3b]">{counts.overdue}</p>
+      {isStaff ? (
+        <div className="space-y-4">
+          <div className="rounded-xl border border-[#2e5a27]/25 bg-[#eef3ec] px-4 py-3 text-xs text-[#1f261e]">
+            <strong>Vista Staff L.A.R. (Sola Lettura):</strong> le scadenze interne dei singoli poderi e le prenotazioni sono gestite direttamente dai proprietari degli agriturismi. Qui controlli quali attrezzature vengono scambiate nella rete.
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="rounded-2xl border border-[#e4dfd5] bg-white p-5">
+              <p className="text-xs font-medium text-[#596157]">Attrezzature in rete</p>
+              <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#2e5a27]">
+                {SHARED_EQUIPMENT_CATALOG.length}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-[#e4dfd5] bg-white p-5">
+              <p className="text-xs font-medium text-[#596157]">Scambi attivi ora</p>
+              <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#b85d3b]">
+                {activeLoansCount}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-[#e4dfd5] bg-white p-5">
+              <p className="text-xs font-medium text-[#596157]">Restituzioni completate</p>
+              <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#1f261e]">
+                {returnedLoansCount}
+              </p>
+            </div>
+          </div>
         </div>
-        <div className="rounded-2xl border border-[#e4dfd5] bg-white p-5">
-          <p className="text-xs font-medium text-[#596157]">In Scadenza (≤ 15 giorni)</p>
-          <p className="mt-2 font-mono text-2xl font-semibold text-[#8d5f14]">{counts.soon}</p>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div
+            className={`rounded-2xl border p-5 ${
+              counts.overdue > 0 ? 'border-[#b85d3b] bg-[#f9efe9]' : 'border-[#e4dfd5] bg-white'
+            }`}
+          >
+            <p className="text-xs font-medium text-[#596157]">Manutenzioni Scadute</p>
+            <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#b85d3b]">
+              {counts.overdue}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[#e4dfd5] bg-white p-5">
+            <p className="text-xs font-medium text-[#596157]">In Scadenza (≤ 15 giorni)</p>
+            <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#8d5f14]">
+              {counts.soon}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[#e4dfd5] bg-white p-5">
+            <p className="text-xs font-medium text-[#596157]">Attrezzature in Sharing</p>
+            <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#2e5a27]">
+              {SHARED_EQUIPMENT_CATALOG.length}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[#e4dfd5] bg-white p-5">
+            <p className="text-xs font-medium text-[#596157]">Prestiti Attivi in Rete</p>
+            <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#1f261e]">
+              {activeLoansCount}
+            </p>
+          </div>
         </div>
-        <div className="rounded-2xl border border-[#e4dfd5] bg-white p-5">
-          <p className="text-xs font-medium text-[#596157]">Attrezzature in Sharing</p>
-          <p className="mt-2 font-mono text-2xl font-semibold text-[#2e5a27]">
-            {SHARED_EQUIPMENT_CATALOG.length}
-          </p>
-        </div>
-        <div className="rounded-2xl border border-[#e4dfd5] bg-white p-5">
-          <p className="text-xs font-medium text-[#596157]">Prestiti Attivi in Rete</p>
-          <p className="mt-2 font-mono text-2xl font-semibold text-[#1f261e]">
-            {appState.equipmentBookings.filter((b) => b.status === 'prenotata').length}
-          </p>
-        </div>
-      </div>
+      )}
 
-      {/* TAB 1: Scadenze Manutenzioni */}
-      {activeTab === 'manutenzioni' && (
+      {/* TAB 1: Scadenze Manutenzioni (solo Proprietari e Admin) */}
+      {!isStaff && activeTab === 'manutenzioni' && (
         <div className="grid gap-8 lg:grid-cols-12">
           <form
             onSubmit={handleAddMaintenance}
@@ -344,7 +395,7 @@ export const EquipmentMaintenancePage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => completeMaintenanceItem(item.id)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#2e5a27] px-3 py-1.5 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c]"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#2e5a27] px-3 py-1.5 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] whitespace-nowrap"
                     >
                       <Wrench className="h-3.5 w-3.5" />
                       Registra eseguita
@@ -365,12 +416,15 @@ export const EquipmentMaintenancePage: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 2: Sharing Attrezzature */}
-      {activeTab === 'sharing' && (
+      {/* TAB 2 / Vista Staff: Sharing Attrezzature */}
+      {(isStaff || activeTab === 'sharing') && (
         <div className="grid gap-8 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-7">
+            <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
+              Catalogo Mezzi e Impianti Condivisi nella Rete ({equipmentWithDistance.length})
+            </h2>
             {equipmentWithDistance.map((eq) => {
-              const selected = selectedEquipmentId === eq.id;
+              const selected = !isStaff && selectedEquipmentId === eq.id;
               return (
                 <article
                   key={eq.id}
@@ -385,7 +439,7 @@ export const EquipmentMaintenancePage: React.FC = () => {
                         <span className="text-[#596157]">· {eq.category}</span>
                         <span className="inline-flex items-center gap-1 font-mono text-[#2e5a27]">
                           <MapPin className="h-3 w-3" />
-                          {eq.distanceKm === 0 ? 'Presso tua sede' : `${eq.distanceKm} km`}
+                          {eq.distanceKm === 0 ? 'Sede base' : `${eq.distanceKm} km`}
                         </span>
                       </div>
                       <h3 className="mt-1 font-serif text-lg font-semibold text-[#1f261e]">
@@ -397,17 +451,19 @@ export const EquipmentMaintenancePage: React.FC = () => {
                       <p className="mt-2 text-xs leading-relaxed text-[#596157]">{eq.specs}</p>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setSelectedEquipmentId(eq.id)}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
-                        selected
-                          ? 'bg-[#2e5a27] text-[#faf8f5]'
-                          : 'border border-[#e4dfd5] bg-[#faf8f5] text-[#1f261e]'
-                      }`}
-                    >
-                      {selected ? 'Selezionata' : 'Prenota'}
-                    </button>
+                    {!isStaff && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedEquipmentId(eq.id)}
+                        className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap ${
+                          selected
+                            ? 'bg-[#2e5a27] text-[#faf8f5]'
+                            : 'border border-[#e4dfd5] bg-[#faf8f5] text-[#1f261e]'
+                        }`}
+                      >
+                        {selected ? 'Selezionata' : 'Prenota'}
+                      </button>
+                    )}
                   </div>
                 </article>
               );
@@ -415,87 +471,106 @@ export const EquipmentMaintenancePage: React.FC = () => {
           </div>
 
           <div className="space-y-6 lg:col-span-5">
-            <form
-              onSubmit={handleBookEquipment}
-              className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6"
-            >
-              <div className="flex items-center gap-2 border-b border-[#e4dfd5] pb-3">
-                <Tractor className="h-4 w-4 text-[#2e5a27]" />
-                <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
-                  Prenota Attrezzatura Condivisa
-                </h2>
-              </div>
-
-              {bookingFeedback && (
-                <div className="flex items-start gap-2 rounded-xl border border-[#2e5a27]/30 bg-[#eef3ec] p-3 text-xs text-[#2e5a27]">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>{bookingFeedback}</span>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-medium text-[#1f261e]">Attrezzatura</label>
-                <select
-                  value={selectedEquipmentId}
-                  onChange={(e) => setSelectedEquipmentId(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
-                >
-                  {equipmentWithDistance.map((eq) => (
-                    <option key={eq.id} value={eq.id}>
-                      {eq.name} ({eq.ownerAgriturismoName})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-[#1f261e]">Data ritiro</label>
-                  <input
-                    type="date"
-                    required
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#1f261e]">Data rientro</label>
-                  <input
-                    type="date"
-                    required
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[#1f261e]">
-                  Lavorazione prevista ({myStructure.name})
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Es. Trinciatura filari Pignoletto lato nord"
-                  value={purpose}
-                  onChange={(e) => setPurpose(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="w-full rounded-lg bg-[#2e5a27] px-4 py-2.5 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c]"
+            {!isStaff && (
+              <form
+                onSubmit={handleBookEquipment}
+                className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6"
               >
-                Conferma prenotazione condivisa
-              </button>
-            </form>
+                <div className="flex items-center gap-2 border-b border-[#e4dfd5] pb-3">
+                  <Tractor className="h-4 w-4 text-[#2e5a27]" />
+                  <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
+                    Prenota Attrezzatura Condivisa
+                  </h2>
+                </div>
+
+                {bookingFeedback && (
+                  <div className="flex items-start gap-2 rounded-xl border border-[#2e5a27]/30 bg-[#eef3ec] p-3 text-xs text-[#2e5a27]">
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{bookingFeedback}</span>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-medium text-[#1f261e]">Attrezzatura</label>
+                  <select
+                    value={selectedEquipmentId}
+                    onChange={(e) => setSelectedEquipmentId(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+                  >
+                    {equipmentWithDistance.map((eq) => (
+                      <option key={eq.id} value={eq.id}>
+                        {eq.name} ({eq.ownerAgriturismoName})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-[#1f261e]">Data ritiro</label>
+                    <input
+                      type="date"
+                      required
+                      value={startDate}
+                      onChange={(e) => setStartDate(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#1f261e]">Data rientro</label>
+                    <input
+                      type="date"
+                      required
+                      value={endDate}
+                      onChange={(e) => setEndDate(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[#1f261e]">
+                    Lavorazione prevista ({myStructure.name})
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Es. Trinciatura filari Pignoletto lato nord"
+                    value={purpose}
+                    onChange={(e) => setPurpose(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full rounded-lg bg-[#2e5a27] px-4 py-2.5 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c]"
+                >
+                  Conferma prenotazione condivisa
+                </button>
+              </form>
+            )}
+
+            {!isStaff && (
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="rounded-xl border border-[#e4dfd5] bg-white p-3.5">
+                  <p className="text-[#596157]">Prestate ad altri soci</p>
+                  <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-[#2e5a27]">
+                    {lentToOthers.length}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[#e4dfd5] bg-white p-3.5">
+                  <p className="text-[#596157]">Prenotate da te</p>
+                  <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-[#b85d3b]">
+                    {borrowedByUs.length}
+                  </p>
+                </div>
+              </div>
+            )}
 
             <section className="space-y-3 rounded-2xl border border-[#e4dfd5] bg-white p-6">
               <h3 className="font-serif text-base font-semibold text-[#1f261e]">
-                Storico Prestiti tra Soci ({appState.equipmentBookings.length})
+                Scambi Attrezzature tra Agriturismi ({appState.equipmentBookings.length})
               </h3>
               {appState.equipmentBookings.map((bk) => (
                 <div
@@ -518,13 +593,16 @@ export const EquipmentMaintenancePage: React.FC = () => {
                   <p className="text-[#596157]">
                     {bk.ownerAgriturismoName} → {bk.borrowerAgriturismoName} ({bk.startDate} / {bk.endDate})
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => toggleEquipmentBookingStatus(bk.id)}
-                    className="rounded border border-[#e4dfd5] bg-white px-2.5 py-1 text-[11px] font-medium text-[#1f261e] hover:bg-[#f3efe8]"
-                  >
-                    {bk.status === 'prenotata' ? 'Segna restituita' : 'Riapri prenotazione'}
-                  </button>
+                  {bk.purpose && <p className="text-[#596157]">Uso: {bk.purpose}</p>}
+                  {!isStaff && (
+                    <button
+                      type="button"
+                      onClick={() => toggleEquipmentBookingStatus(bk.id)}
+                      className="rounded border border-[#e4dfd5] bg-white px-2.5 py-1 text-[11px] font-medium text-[#1f261e] hover:bg-[#f3efe8]"
+                    >
+                      {bk.status === 'prenotata' ? 'Segna restituita' : 'Riapri prenotazione'}
+                    </button>
+                  )}
                 </div>
               ))}
             </section>

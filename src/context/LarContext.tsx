@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { DEMO_PROFILES, INITIAL_APP_STATE } from '../data/seedData';
-import { apiFetchJson } from '../services/apiClient';
+import { apiFetchJson, publicFetchJson } from '../services/apiClient';
 import {
   createSyncQueueItem,
   loadActiveProfile,
@@ -25,6 +25,8 @@ import type {
   CircularDestination,
   CircularStreamType,
   CircularWasteEntry,
+  CopilotDocTopicType,
+  CopilotKnowledgeDoc,
   DamagePhotoRecord,
   DemoProfile,
   EncryptedDocCategory,
@@ -42,10 +44,13 @@ import type {
   IsoAuditRecord,
   IsoStandardCode,
   LarAppState,
+  LegalComplianceSection,
+  LegalSectionCategory,
   LuggageTransferRequest,
   MaintenanceAssetCategory,
   MaintenanceScheduleItem,
   NetworkExchange,
+  Nis2ChecklistItem,
   Nis2ControlStatus,
   Nis2IncidentRecord,
   Nis2IncidentSeverity,
@@ -315,6 +320,7 @@ interface LarContextValue {
   recordAiDecision: (input: RecordAiDecisionInput) => Promise<AiDecisionAuditRecord>;
   createBooking: (input: NewBookingInput) => BookingRequest;
   updateBookingStatus: (bookingId: string, status: BookingStatus) => void;
+  requestGuestCheckIn: (bookingId: string, documentType: string, documentNumber: string) => void;
   generateSmartLockPin: (bookingId: string) => { pin: string; expiresAt: string } | null;
   createTableOrder: (input: NewTableOrderInput) => TableProductOrder;
   createAdoption: (input: NewAdoptionInput) => UserAdoption;
@@ -326,6 +332,17 @@ interface LarContextValue {
   createExchange: (input: NewExchangeInput) => NetworkExchange;
   advanceExchangeStatus: (exchangeId: string, status: ExchangeStatus) => void;
   updateAgriturismoStatus: (agriturismoId: string, status: AgriturismoStatus, feePaid?: boolean) => void;
+  updateAgriturismoRag: (
+    agriturismoId: string,
+    updates: {
+      description?: string;
+      ragNotes?: string;
+      specialties?: string[];
+      experiences?: string[];
+      allergenOptions?: string[];
+      pricePerNightEur?: number;
+    }
+  ) => void;
   addAgriturismo: (input: NewAgriturismoInput) => void;
   saveReviewReply: (reviewId: string, replyDraft: string) => void;
   addInstitutionalRecord: (input: NewInstitutionalRecordInput) => InstitutionalGuestRecord;
@@ -371,6 +388,29 @@ interface LarContextValue {
   purgeExpiredVaultMessages: () => void;
   toggleEmergencyStep: (stepId: string) => void;
   resetEmergencyChecklist: () => void;
+  addCopilotDoc: (input: {
+    topicType: CopilotDocTopicType;
+    targetName: string;
+    title: string;
+    content: string;
+  }) => CopilotKnowledgeDoc;
+  deleteCopilotDoc: (docId: string) => void;
+  upsertLegalSection: (input: {
+    id?: string;
+    category: LegalSectionCategory;
+    referenceBadge: string;
+    title: string;
+    body: string;
+  }) => LegalComplianceSection;
+  deleteLegalSection: (sectionId: string) => void;
+  markLegalChecked: (timestampIso: string) => void;
+  addNis2ChecklistItem: (input: {
+    articleRef: string;
+    domain: string;
+    requirement: string;
+    evidenceHint: string;
+  }) => Nis2ChecklistItem;
+  markNis2RuleChecked: (summary: string) => void;
   resetDemoData: () => void;
 }
 
@@ -393,6 +433,106 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!isOnline) {
       setPersistenceNotice('Dati locali (offline) — sincronizzazione in coda');
     }
+  }, [isOnline]);
+
+  useEffect(() => {
+    if (!isOnline) return;
+    let cancelled = false;
+    void (async () => {
+      const structRes = await publicFetchJson<
+        Array<{
+          id: string;
+          name: string;
+          province: Agriturismo['province'];
+          municipality: string;
+          ownerName: string;
+          status: AgriturismoStatus;
+          roomsTotal: number;
+          pricePerNightEur: number;
+          certifications: string[];
+          specialties: string[];
+          experiences: string[];
+          allergenOptions: string[];
+          ebikeCharging: boolean;
+          luggageTransferHub: boolean;
+          workation: Partial<Agriturismo['workation']>;
+          description: string;
+          ragNotes?: string;
+          imageUrl: string | null;
+        }>
+      >('/api/public/structures');
+      if (cancelled || !structRes.ok || !Array.isArray(structRes.data) || structRes.data.length === 0) {
+        return;
+      }
+      setAppState((prev) => {
+        const byId = new Map(structRes.data!.map((s) => [s.id, s]));
+        const merged = prev.agriturismi.map((existing) => {
+          const remote = byId.get(existing.id);
+          if (!remote) return existing;
+          return {
+            ...existing,
+            status: remote.status || existing.status,
+            description: remote.description || existing.description,
+            ragNotes: remote.ragNotes ?? existing.ragNotes,
+            specialties:
+              remote.specialties && remote.specialties.length > 0
+                ? remote.specialties
+                : existing.specialties,
+            experiences:
+              remote.experiences && remote.experiences.length > 0
+                ? remote.experiences
+                : existing.experiences,
+            allergenOptions:
+              remote.allergenOptions && remote.allergenOptions.length > 0
+                ? remote.allergenOptions
+                : existing.allergenOptions,
+            pricePerNightEur: remote.pricePerNightEur || existing.pricePerNightEur,
+          };
+        });
+        const existingIds = new Set(merged.map((m) => m.id));
+        for (const remote of structRes.data!) {
+          if (!existingIds.has(remote.id)) {
+            merged.push({
+              id: remote.id,
+              name: remote.name,
+              province: remote.province,
+              municipality: remote.municipality,
+              ownerName: remote.ownerName || 'Associato L.A.R.',
+              roomsTotal: remote.roomsTotal || 6,
+              roomsOccupied: 0,
+              status: remote.status || 'attivo',
+              annualFeeEur: 650,
+              feePaid: true,
+              monthlyRevenueEur: 0,
+              certifications: remote.certifications,
+              specialties: remote.specialties,
+              experiences: remote.experiences,
+              allergenOptions: remote.allergenOptions,
+              pricePerNightEur: remote.pricePerNightEur || 110,
+              tableBookingAvailable: true,
+              ebikeCharging: remote.ebikeCharging,
+              luggageTransferHub: remote.luggageTransferHub,
+              workation: {
+                enabled: Boolean(remote.workation?.enabled),
+                downloadMbps: remote.workation?.downloadMbps ?? 50,
+                uploadMbps: remote.workation?.uploadMbps ?? 15,
+                pingMs: remote.workation?.pingMs ?? 25,
+                vineyardDesks: remote.workation?.vineyardDesks ?? 2,
+                weekdayPriceEur: remote.workation?.weekdayPriceEur ?? 85,
+                quietZoneLabel: remote.workation?.quietZoneLabel ?? 'Sala rurale',
+              },
+              description: remote.description,
+              ragNotes: remote.ragNotes ?? '',
+              imageUrl: remote.imageUrl,
+            });
+          }
+        }
+        return { ...prev, agriturismi: merged };
+      });
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [isOnline]);
 
   useEffect(() => {
@@ -664,6 +804,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         guestsCount: input.guestsCount,
         experienceSelected: input.experienceSelected,
         status: 'in_attesa',
+        checkInStatus: 'non_richiesto',
         totalEur: finalTotal,
         cashbackUsedEur: cashbackUsed > 0 ? cashbackUsed : undefined,
         createdAt: new Date().toISOString(),
@@ -710,17 +851,27 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       });
 
-      pushRemoteMutation('/api/reservations', 'POST', {
-        structureId: input.agriturismoId,
-        guestName: input.guestName,
-        guestEmail: input.guestEmail,
-        checkIn: input.checkIn,
-        checkOut: kind === 'tavolo' ? input.checkIn : input.checkOut,
-      });
+      if (isOnline) {
+        void publicFetchJson('/api/public/reservations', {
+          method: 'POST',
+          body: JSON.stringify({
+            externalCode: newBooking.id,
+            structureId: input.agriturismoId,
+            kind,
+            guestName: input.guestName,
+            guestEmail: input.guestEmail,
+            checkIn: input.checkIn,
+            checkOut: kind === 'tavolo' ? input.checkIn : input.checkOut,
+            guestsCount: input.guestsCount,
+            experienceSelected: input.experienceSelected,
+            totalEur: finalTotal,
+          }),
+        });
+      }
 
       return newBooking;
     },
-    [appState.agriturismi, appState.fidelity.balanceEur, enqueueSyncOperation, isOnline, pushRemoteMutation]
+    [appState.agriturismi, appState.fidelity.balanceEur, enqueueSyncOperation, isOnline]
   );
 
   const updateBookingStatus = useCallback(
@@ -746,6 +897,52 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [activeProfile.fullName, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
+  const requestGuestCheckIn = useCallback(
+    (bookingId: string, documentType: string, documentNumber: string) => {
+      const cleanNum = documentNumber.trim().toUpperCase();
+      const masked =
+        cleanNum.length <= 4 ? '****' : `${cleanNum.slice(0, 2)}***${cleanNum.slice(-2)}`;
+      const requestedAt = new Date().toISOString();
+
+      const syncEntry = enqueueSyncOperation(
+        'SELF_CHECKIN_PIN',
+        `Richiesta conferma Check-in ospite per ${bookingId} (${documentType})`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        bookings: prev.bookings.map((b) =>
+          b.id === bookingId
+            ? {
+                ...b,
+                checkInStatus: 'in_attesa_host',
+                checkInDocumentType: documentType,
+                checkInDocumentNumber: masked,
+                checkInRequestedAt: requestedAt,
+                synced: isOnline,
+              }
+            : b
+        ),
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+
+      if (isOnline) {
+        void publicFetchJson(
+          `/api/public/reservations/${encodeURIComponent(bookingId)}/checkin-request`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              documentType,
+              documentNumber: cleanNum,
+            }),
+          }
+        );
+      }
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+  );
+
   const generateSmartLockPin = useCallback(
     (bookingId: string): { pin: string; expiresAt: string } | null => {
       const pin = String(Math.floor(100000 + Math.random() * 900000));
@@ -753,7 +950,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const syncEntry = enqueueSyncOperation(
         'SELF_CHECKIN_PIN',
-        `Generato PIN smart-lock 24h per ${bookingId}`,
+        `Titolare ha approvato e inviato PIN smart-lock 24h per ${bookingId}`,
         activeProfile.fullName
       );
 
@@ -764,6 +961,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? {
                 ...b,
                 status: 'confermata',
+                checkInStatus: 'approvato',
                 smartLockPin: pin,
                 smartLockExpiresAt: expiresAt,
                 synced: isOnline,
@@ -775,7 +973,9 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       pushRemoteMutation(`/api/reservations/${encodeURIComponent(bookingId)}`, 'PATCH', {
         status: 'confermata',
+        checkInStatus: 'approvato',
         smartLockPin: pin,
+        smartLockExpiresAt: expiresAt,
       });
 
       return { pin, expiresAt };
@@ -1117,6 +1317,51 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         status,
         feePaid,
       });
+    },
+    [activeProfile.fullName, enqueueSyncOperation, isOnline, pushRemoteMutation]
+  );
+
+  const updateAgriturismoRag = useCallback(
+    (
+      agriturismoId: string,
+      updates: {
+        description?: string;
+        ragNotes?: string;
+        specialties?: string[];
+        experiences?: string[];
+        allergenOptions?: string[];
+        pricePerNightEur?: number;
+      }
+    ) => {
+      const syncEntry = enqueueSyncOperation(
+        'AGGIORNAMENTO_STRUTTURA',
+        `Aggiornata base conoscenza RAG per ${agriturismoId}`,
+        activeProfile.fullName
+      );
+
+      setAppState((prev) => ({
+        ...prev,
+        agriturismi: prev.agriturismi.map((a) =>
+          a.id === agriturismoId
+            ? {
+                ...a,
+                description: updates.description ?? a.description,
+                ragNotes: updates.ragNotes ?? a.ragNotes,
+                specialties: updates.specialties ?? a.specialties,
+                experiences: updates.experiences ?? a.experiences,
+                allergenOptions: updates.allergenOptions ?? a.allergenOptions,
+                pricePerNightEur: updates.pricePerNightEur ?? a.pricePerNightEur,
+              }
+            : a
+        ),
+        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+      }));
+
+      pushRemoteMutation(
+        `/api/structures/${encodeURIComponent(agriturismoId)}/details`,
+        'PATCH',
+        updates
+      );
     },
     [activeProfile.fullName, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
@@ -2080,6 +2325,117 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   }, []);
 
+  const addCopilotDoc = useCallback(
+    (input: {
+      topicType: CopilotDocTopicType;
+      targetName: string;
+      title: string;
+      content: string;
+    }): CopilotKnowledgeDoc => {
+      const doc: CopilotKnowledgeDoc = {
+        id: `DOC-COP-${Math.floor(100 + Math.random() * 899)}`,
+        topicType: input.topicType,
+        targetName: input.targetName.trim(),
+        title: input.title.trim(),
+        content: input.content.trim(),
+        updatedBy: activeProfile.fullName,
+        updatedAt: new Date().toISOString(),
+      };
+      setAppState((prev) => ({
+        ...prev,
+        copilotDocs: [doc, ...prev.copilotDocs],
+      }));
+      return doc;
+    },
+    [activeProfile.fullName]
+  );
+
+  const deleteCopilotDoc = useCallback((docId: string) => {
+    setAppState((prev) => ({
+      ...prev,
+      copilotDocs: prev.copilotDocs.filter((d) => d.id !== docId),
+    }));
+  }, []);
+
+  const upsertLegalSection = useCallback(
+    (input: {
+      id?: string;
+      category: LegalSectionCategory;
+      referenceBadge: string;
+      title: string;
+      body: string;
+    }): LegalComplianceSection => {
+      const nowIso = new Date().toISOString();
+      const entry: LegalComplianceSection = {
+        id: input.id ?? `LEG-${Date.now().toString(36).toUpperCase()}`,
+        category: input.category,
+        referenceBadge: input.referenceBadge.trim(),
+        title: input.title.trim(),
+        body: input.body.trim(),
+        updatedAt: nowIso,
+        updatedBy: activeProfile.fullName,
+      };
+      setAppState((prev) => {
+        const exists = prev.legalSections.some((s) => s.id === entry.id);
+        return {
+          ...prev,
+          legalSections: exists
+            ? prev.legalSections.map((s) => (s.id === entry.id ? entry : s))
+            : [...prev.legalSections, entry],
+        };
+      });
+      return entry;
+    },
+    [activeProfile.fullName]
+  );
+
+  const deleteLegalSection = useCallback((sectionId: string) => {
+    setAppState((prev) => ({
+      ...prev,
+      legalSections: prev.legalSections.filter((s) => s.id !== sectionId),
+    }));
+  }, []);
+
+  const markLegalChecked = useCallback((timestampIso: string) => {
+    setAppState((prev) => ({
+      ...prev,
+      legalLastCheckedAt: timestampIso,
+    }));
+  }, []);
+
+  const addNis2ChecklistItem = useCallback(
+    (input: {
+      articleRef: string;
+      domain: string;
+      requirement: string;
+      evidenceHint: string;
+    }): Nis2ChecklistItem => {
+      const item: Nis2ChecklistItem = {
+        id: `NIS2-${Date.now().toString(36).toUpperCase()}`,
+        articleRef: input.articleRef.trim(),
+        domain: input.domain.trim(),
+        requirement: input.requirement.trim(),
+        evidenceHint: input.evidenceHint.trim(),
+        status: 'parziale',
+        notes: `Aggiunto da ${activeProfile.fullName} il ${new Date().toLocaleDateString('it-IT')}.`,
+      };
+      setAppState((prev) => ({
+        ...prev,
+        nis2Checklist: [item, ...prev.nis2Checklist],
+      }));
+      return item;
+    },
+    [activeProfile.fullName]
+  );
+
+  const markNis2RuleChecked = useCallback((summary: string) => {
+    setAppState((prev) => ({
+      ...prev,
+      nis2LastRuleCheckAt: new Date().toISOString(),
+      nis2RuleCheckSummary: summary,
+    }));
+  }, []);
+
   const resetDemoData = useCallback(() => {
     setAppState(INITIAL_APP_STATE);
     saveAppState(INITIAL_APP_STATE);
@@ -2109,6 +2465,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       recordAiDecision,
       createBooking,
       updateBookingStatus,
+      requestGuestCheckIn,
       generateSmartLockPin,
       createTableOrder,
       createAdoption,
@@ -2120,6 +2477,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createExchange,
       advanceExchangeStatus,
       updateAgriturismoStatus,
+      updateAgriturismoRag,
       addAgriturismo,
       saveReviewReply,
       addInstitutionalRecord,
@@ -2153,6 +2511,13 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       purgeExpiredVaultMessages,
       toggleEmergencyStep,
       resetEmergencyChecklist,
+      addCopilotDoc,
+      deleteCopilotDoc,
+      upsertLegalSection,
+      deleteLegalSection,
+      markLegalChecked,
+      addNis2ChecklistItem,
+      markNis2RuleChecked,
       resetDemoData,
     }),
     [
@@ -2170,6 +2535,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       recordAiDecision,
       createBooking,
       updateBookingStatus,
+      requestGuestCheckIn,
       generateSmartLockPin,
       createTableOrder,
       createAdoption,
@@ -2181,6 +2547,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createExchange,
       advanceExchangeStatus,
       updateAgriturismoStatus,
+      updateAgriturismoRag,
       addAgriturismo,
       saveReviewReply,
       addInstitutionalRecord,
@@ -2214,6 +2581,13 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       purgeExpiredVaultMessages,
       toggleEmergencyStep,
       resetEmergencyChecklist,
+      addCopilotDoc,
+      deleteCopilotDoc,
+      upsertLegalSection,
+      deleteLegalSection,
+      markLegalChecked,
+      addNis2ChecklistItem,
+      markNis2RuleChecked,
       resetDemoData,
     ]
   );

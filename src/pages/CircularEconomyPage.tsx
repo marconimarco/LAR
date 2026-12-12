@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRightLeft,
   CheckCircle2,
@@ -58,6 +58,10 @@ export const CircularEconomyPage: React.FC = () => {
 
   // Form registrazione conferimento/sottoprodotto
   const [agriturismoId, setAgriturismoId] = useState<string>(myStructure.id);
+
+  useEffect(() => {
+    setAgriturismoId(myStructure.id);
+  }, [myStructure.id]);
   const [streamType, setStreamType] = useState<CircularStreamType>('vinacce_fecce');
   const [cerCode, setCerCode] = useState<string>(STREAM_METADATA.vinacce_fecce.defaultCer);
   const [materialLabel, setMaterialLabel] = useState<string>('');
@@ -254,7 +258,7 @@ export const CircularEconomyPage: React.FC = () => {
             <select
               value={agriturismoId}
               onChange={(e) => setAgriturismoId(e.target.value)}
-              disabled={activeProfile.role !== 'admin'}
+              disabled={activeProfile.role === 'member' && Boolean(activeProfile.structureId)}
               className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm disabled:opacity-75"
             >
               {appState.agriturismi.map((agri) => (

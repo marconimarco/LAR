@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bike,
   Calendar,
@@ -51,6 +51,10 @@ export const ExploreB2CPage: React.FC = () => {
   const [experienceSelected, setExperienceSelected] = useState('');
   const [useCashback, setUseCashback] = useState(false);
   const [bookingFeedback, setBookingFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    setGuestName(activeProfile.role === 'guest' ? 'Chiara Lombardi' : activeProfile.fullName);
+  }, [activeProfile.role, activeProfile.fullName]);
 
   const visibleStructures = useMemo(() => {
     return appState.agriturismi.filter((item) => {
@@ -129,7 +133,7 @@ export const ExploreB2CPage: React.FC = () => {
               Agriturismi indipendenti, Workation tra i filari e ospitalità rurale
             </h1>
             <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[#596157] sm:text-base">
-              Prenota camere, tavoli in osteria agricola o soggiorni infrasettimanali Smart Working con Vista direttamente presso i 6 soci L.A.R. dell’Emilia-Romagna, guadagnando 5% cashback sul Passaporto Fidelity.
+              Prenota camere, tavoli in osteria agricola o soggiorni infrasettimanali Smart Working con Vista direttamente presso i soci L.A.R. dell’Emilia-Romagna: <strong className="text-[#1f261e]">0% commissioni OTA</strong> significa nessun portale intermediario esterno (come Booking o Airbnb), tariffa reale diretta con l’agriturismo e 5% di cashback sul Passaporto Fidelity.
             </p>
           </div>
 
@@ -551,6 +555,11 @@ export const ExploreB2CPage: React.FC = () => {
                 </label>
               )}
 
+              <div className="rounded-xl border border-[#e4dfd5] bg-white p-3 text-[11px] leading-relaxed text-[#596157]">
+                <strong className="text-[#1f261e]">Cosa significa «senza commissioni OTA»?</strong>{' '}
+                Le OTA (Online Travel Agencies) sono portali esterni che trattengono il 15–20% di commissione. Qui prenoti direttamente con l’agriturismo a prezzo trasparente e ricevi il 5% di cashback Fidelity.
+              </div>
+
               <div className="flex items-center justify-end gap-3 pt-2">
                 <button
                   type="button"
@@ -563,7 +572,7 @@ export const ExploreB2CPage: React.FC = () => {
                   type="submit"
                   className="rounded-lg bg-[#2e5a27] px-5 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c]"
                 >
-                  Conferma senza commissioni OTA
+                  Conferma diretta (0% OTA)
                 </button>
               </div>
             </form>

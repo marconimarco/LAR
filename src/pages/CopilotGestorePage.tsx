@@ -1,20 +1,69 @@
-import React, { useState } from 'react';
-import { AlertCircle, Check, Copy, Mail, MessageSquareQuote, Sparkles, TrendingUp } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  Check,
+  Copy,
+  FileText,
+  Mail,
+  MessageSquareQuote,
+  Sparkles,
+  Trash2,
+  TrendingUp,
+  Upload,
+} from 'lucide-react';
 import { AISupervisionPanel } from '../components/ai/AISupervisionPanel';
 import { useLar } from '../context/LarContext';
+import { FARM_EVENTS } from '../data/seedData';
 import { callAI } from '../services/aiService';
-import type { DynamicPricingSuggestion, GuestReview } from '../types/lar';
+import type {
+  CopilotDocTopicType,
+  DynamicPricingSuggestion,
+  GuestReview,
+} from '../types/lar';
+
+function isProbablyItalian(text: string): boolean {
+  const lower = text.toLowerCase();
+  const italianMarkers = [
+    'soggiorno',
+    'agriturismo',
+    'camere',
+    'colazione',
+    'ottimo',
+    'eccellente',
+    'cantina',
+    'senza glutine',
+    'consigliat',
+    'piatto',
+    'vigneti',
+    'grazie',
+    'accoglienza',
+    'molto',
+    'anche',
+  ];
+  return italianMarkers.some((m) => lower.includes(m));
+}
 
 export const CopilotGestorePage: React.FC = () => {
-  const { activeProfile, appState, isOnline, saveReviewReply } = useLar();
+  const { activeProfile, appState, isOnline, saveReviewReply, addCopilotDoc, deleteCopilotDoc } =
+    useLar();
   const canSeeFinancialPricing = activeProfile.role !== 'staff';
 
   const [activeTab, setActiveTab] = useState<'recensioni' | 'marketing' | 'pricing'>('recensioni');
 
-  // Tab 1: Recensioni
-  const [replyTone, setReplyTone] = useState<'cordiale' | 'professionale' | 'bilingue'>('cordiale');
+  // Regola linguistica automatica IT -> IT / Altra lingua -> EN
+  const [languageMode, setLanguageMode] = useState<'auto_it_en' | 'solo_it'>('auto_it_en');
   const [loadingReviewId, setLoadingReviewId] = useState<string | null>(null);
   const [reviewNotice, setReviewNotice] = useState<string | null>(null);
+
+  // Gestione documenti RAG per Agriturismo o Evento
+  const [docTopicType, setDocTopicType] = useState<CopilotDocTopicType>('agriturismo');
+  const [docTargetName, setDocTargetName] = useState<string>(
+    appState.agriturismi[0]?.name ?? 'Podere San Giorgio'
+  );
+  const [docTitle, setDocTitle] = useState<string>('');
+  const [docContent, setDocContent] = useState<string>('');
+  const [docFileName, setDocFileName] = useState<string | null>(null);
+  const [docNotice, setDocNotice] = useState<string | null>(null);
 
   // Tab 2: Social & Newsletter
   const [channel, setChannel] = useState<'social' | 'newsletter'>('social');
@@ -31,30 +80,108 @@ export const CopilotGestorePage: React.FC = () => {
   const [pricingNotice, setPricingNotice] = useState<string | null>(null);
   const [loadingPricing, setLoadingPricing] = useState(false);
 
+  const isMemberLocked = activeProfile.role === 'member' && Boolean(activeProfile.structureId);
+  const [selectedStructureId, setSelectedStructureId] = useState<string>(
+    activeProfile.structureId ?? appState.agriturismi[0]?.id ?? ''
+  );
+
+  useEffect(() => {
+    const nextId = activeProfile.structureId ?? appState.agriturismi[0]?.id ?? '';
+    if (nextId) {
+      setSelectedStructureId(nextId);
+    }
+  }, [activeProfile.structureId, appState.agriturismi]);
+
   const myStructure =
-    appState.agriturismi.find((a) => a.id === activeProfile.structureId) ?? appState.agriturismi[0];
+    appState.agriturismi.find((a) => a.id === selectedStructureId) ?? appState.agriturismi[0];
+
+  useEffect(() => {
+    if (docTopicType === 'agriturismo' && myStructure?.name) {
+      setDocTargetName(myStructure.name);
+    }
+  }, [docTopicType, myStructure?.name]);
+
+  const targetOptions = useMemo(
+    () =>
+      docTopicType === 'agriturismo'
+        ? appState.agriturismi.map((a) => a.name)
+        : FARM_EVENTS.map((e) => e.title),
+    [appState.agriturismi, docTopicType]
+  );
+
+  const docsContextSummary = useMemo(() => {
+    if (appState.copilotDocs.length === 0) return 'Nessun documento aggiuntivo caricato.';
+    return appState.copilotDocs
+      .map(
+        (d) =>
+          `[${d.topicType === 'agriturismo' ? 'Agriturismo' : 'Evento'}: ${d.targetName} — ${d.title}] ${d.content}`
+      )
+      .join('\n');
+  }, [appState.copilotDocs]);
+
+  const handleUploadDocFile = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setDocFileName(file.name);
+    if (!docTitle.trim()) {
+      setDocTitle(file.name.replace(/\.[^.]+$/, ''));
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === 'string' ? reader.result : '';
+      setDocContent(text.slice(0, 4000));
+      setDocNotice(`File "${file.name}" acquisito nel modulo: controlla il testo e premi Salva Documento.`);
+    };
+    reader.readAsText(file);
+  };
+
+  const handleSaveCopilotDoc = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!docTitle.trim() || !docContent.trim()) return;
+    const saved = addCopilotDoc({
+      topicType: docTopicType,
+      targetName: docTargetName,
+      title: docTitle,
+      content: docContent,
+    });
+    setDocNotice(
+      `Documento "${saved.title}" (${saved.topicType}: ${saved.targetName}) salvato nell’archivio AI Copilot.`
+    );
+    setDocTitle('');
+    setDocContent('');
+    setDocFileName(null);
+  };
 
   const handleGenerateReviewReply = async (review: GuestReview) => {
     setLoadingReviewId(review.id);
     setReviewNotice(null);
 
-    const toneLabel =
-      replyTone === 'cordiale'
-        ? 'caloroso, autentico e rurale'
-        : replyTone === 'professionale'
-          ? 'cortese, sintetico e professionale'
-          : 'bilingue (prima nella lingua della recensione e poi breve sintesi in italiano)';
+    const reviewIsIt = isProbablyItalian(review.text);
+    const targetReplyLang =
+      languageMode === 'solo_it' ? 'Italiano' : reviewIsIt ? 'Italiano' : 'Inglese (English)';
+
+    const matchingDoc =
+      appState.copilotDocs.find((d) => d.targetName === myStructure.name) ??
+      appState.copilotDocs[0];
 
     const result = await callAI({
-      prompt: `Struttura: ${myStructure.name} (${myStructure.municipality}). Recensione su ${review.platform} (${review.rating}/5) di ${review.authorName}: "${review.text}". Scrivi una risposta con tono ${toneLabel}.`,
+      prompt: `Struttura: ${myStructure.name} (${myStructure.municipality}). Recensione su ${review.platform} (${review.rating}/5) di ${review.authorName}: "${review.text}".
+Stile obbligatorio: Cordiale e Professionale insieme (caloroso, autentico ma curato).
+Regola lingua: ${
+        languageMode === 'solo_it'
+          ? 'Rispondi in Italiano.'
+          : 'Se la recensione è scritta in italiano rispondi in Italiano; se è scritta in qualsiasi altra lingua (tedesco, inglese, francese, ecc.) rispondi interamente in Inglese.'
+      } Lingua attesa per questa recensione: ${targetReplyLang}.
+Documenti di riferimento caricati in archivio:\n${docsContextSummary}`,
       systemInstruction:
-        'Sei l’AI Copilot di un titolare di agriturismo L.A.R. Emilia-Romagna. Scrivi una risposta pronta alla pubblicazione, ringraziando con riferimenti concreti a quanto scritto dall’ospite.',
+        'Sei l’AI Copilot di un agriturismo L.A.R. Emilia-Romagna. Usa sempre un tono cordiale e professionale e attieniti ai documenti aziendali ed eventi caricati. Se l’ospite scrive in italiano rispondi in italiano; se scrive in un’altra lingua rispondi in inglese.',
       isOnline,
       fallbackGenerator: () => {
-        if (review.text.toLowerCase().includes('sehr')) {
-          return `Herzlichen Dank ${review.authorName} für Ihren Besuch bei ${myStructure.name}! Es freut uns sehr, dass Sie die Ruhe und unser Frühstück genossen haben. Ihren Hinweis zu alkoholfreien Traubensäften nehmen wir gerne für die nächste Saison auf. / Grazie di cuore per la visita!`;
+        const docHint = matchingDoc ? ` (${matchingDoc.title})` : '';
+        if (languageMode === 'auto_it_en' && !reviewIsIt) {
+          return `Dear ${review.authorName}, thank you sincerely for your kind feedback about ${myStructure.name} in ${myStructure.municipality}! We are delighted you enjoyed our peaceful atmosphere and farm-to-table products${docHint}. Your suggestion is very valuable to us, and we look forward to welcoming you back soon.`;
         }
-        return `Grazie di cuore ${review.authorName} per le belle parole su ${myStructure.name}! Siamo felici che abbiate apprezzato la nostra accoglienza e i prodotti della filiera L.A.R. Vi aspettiamo presto tra i filari a ${myStructure.municipality}.`;
+        return `Gentile ${review.authorName}, grazie di cuore per la Sua splendida recensione su ${myStructure.name}! Siamo felici che abbia apprezzato la nostra accoglienza e i prodotti della filiera L.A.R.${docHint}. La aspettiamo presto tra i filari a ${myStructure.municipality}.`;
       },
     });
 
@@ -69,17 +196,24 @@ export const CopilotGestorePage: React.FC = () => {
     setMarketingNotice(null);
     setCopiedMarketing(false);
 
+    const matchingDoc =
+      appState.copilotDocs.find((d) =>
+        topic.toLowerCase().includes(d.targetName.toLowerCase().slice(0, 8))
+      ) ?? appState.copilotDocs[0];
+
     const result = await callAI({
       prompt: `Canale: ${
         channel === 'social' ? 'Post Instagram / Facebook' : 'Newsletter stagionale con oggetto email'
-      }. Struttura: ${myStructure.name} (${myStructure.municipality}). Tema: "${topic}". Specialità: ${myStructure.specialties.join(', ')}. Includi invito alla prenotazione diretta senza commissioni OTA.`,
+      }. Struttura: ${myStructure.name} (${myStructure.municipality}). Tema: "${topic}". Specialità: ${myStructure.specialties.join(', ')}. Includi invito alla prenotazione diretta senza commissioni OTA. Usa tono cordiale e professionale e integra questi documenti caricati se pertinenti:\n${docsContextSummary}`,
       systemInstruction:
-        'Sei il copywriter della rete L.A.R. Emilia-Romagna. Tono rurale-moderno, elegante, mai eccessivo, in italiano.',
+        'Sei il copywriter della rete L.A.R. Emilia-Romagna. Tono cordiale e professionale, elegante, basato sui documenti caricati per agriturismi ed eventi.',
       isOnline,
-      fallbackGenerator: () =>
-        channel === 'social'
-          ? `Tra i filari di ${myStructure.name} (${myStructure.municipality}) celebriamo: ${topic}.\n\nIn tavola e in cantina trovi ${myStructure.specialties.join(', ')}. Prenota direttamente dal nostro portale L.A.R. senza commissioni di intermediazione e accumula 5% cashback sul Passaporto Fidelity.\n\n#LAREmiliaRomagna #AgriturismoAutentico #FilieraCorta`
-          : `Oggetto: Stagione in campagna a ${myStructure.name} — ${topic}\n\nGentile ospite,\nquesto mese a ${myStructure.municipality} ti aspettiamo per vivere "${topic}" insieme alle nostre produzioni (${myStructure.specialties.join(', ')}).\n\nPrenotando direttamente sul sito L.A.R. Smart Network usufruisci del 0% di commissioni OTA e del 5% di cashback spendibile in tutta la rete.\n\nA presto,\n${myStructure.ownerName} · ${myStructure.name}`,
+      fallbackGenerator: () => {
+        const extra = matchingDoc ? `\n\nDettagli dal documento "${matchingDoc.title}": ${matchingDoc.content.slice(0, 180)}` : '';
+        return channel === 'social'
+          ? `Tra i filari di ${myStructure.name} (${myStructure.municipality}) celebriamo: ${topic}.\n\nIn tavola e in cantina trovi ${myStructure.specialties.join(', ')}.${extra}\n\nPrenota direttamente dal nostro portale L.A.R. senza commissioni OTA e accumula 5% cashback sul Passaporto Fidelity.\n\n#LAREmiliaRomagna #AgriturismoAutentico #FilieraCorta`
+          : `Oggetto: Stagione in campagna a ${myStructure.name} — ${topic}\n\nGentile ospite,\nquesto mese a ${myStructure.municipality} ti aspettiamo per vivere "${topic}" insieme alle nostre produzioni (${myStructure.specialties.join(', ')}).${extra}\n\nPrenotando direttamente sul sito L.A.R. Smart Network usufruisci dello 0% di commissioni OTA e del 5% di cashback spendibile in tutta la rete.\n\nUn cordiale saluto,\n${myStructure.ownerName} · ${myStructure.name}`;
+      },
     });
 
     setMarketingOutput(result.text);
@@ -138,66 +272,261 @@ export const CopilotGestorePage: React.FC = () => {
             AI Copilot Gestore
           </h1>
           <p className="mt-1 text-sm text-[#596157]">
-            Bozze di risposta alle recensioni, contenuti stagionali e suggerimenti tariffari con supervisione umana.
+            Risposte bilingue automatiche in stile cordiale e professionale, basate sui documenti caricati per agriturismi ed eventi.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[#e4dfd5] bg-white p-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => setActiveTab('recensioni')}
-            className={`rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap ${
-              activeTab === 'recensioni' ? 'bg-[#2e5a27] text-[#faf8f5]' : 'text-[#596157]'
-            }`}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <select
+            aria-label="Seleziona struttura attiva"
+            value={myStructure.id}
+            onChange={(e) => setSelectedStructureId(e.target.value)}
+            disabled={isMemberLocked}
+            className="rounded-xl border border-[#e4dfd5] bg-white px-3 py-2 text-xs font-medium text-[#1f261e] disabled:opacity-75"
           >
-            Risposte Recensioni
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('marketing')}
-            className={`rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap ${
-              activeTab === 'marketing' ? 'bg-[#2e5a27] text-[#faf8f5]' : 'text-[#596157]'
-            }`}
-          >
-            Post Social &amp; Newsletter
-          </button>
-          {canSeeFinancialPricing && (
+            {appState.agriturismi.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name} ({a.province})
+              </option>
+            ))}
+          </select>
+
+          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[#e4dfd5] bg-white p-1">
             <button
               type="button"
-              onClick={() => setActiveTab('pricing')}
+              onClick={() => setActiveTab('recensioni')}
               className={`rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap ${
-                activeTab === 'pricing' ? 'bg-[#2e5a27] text-[#faf8f5]' : 'text-[#596157]'
+                activeTab === 'recensioni' ? 'bg-[#2e5a27] text-[#faf8f5]' : 'text-[#596157]'
               }`}
             >
-              Dynamic Pricing JSON
+              Risposte Recensioni
             </button>
-          )}
+            <button
+              type="button"
+              onClick={() => setActiveTab('marketing')}
+              className={`rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap ${
+                activeTab === 'marketing' ? 'bg-[#2e5a27] text-[#faf8f5]' : 'text-[#596157]'
+              }`}
+            >
+              Post Social &amp; Newsletter
+            </button>
+            {canSeeFinancialPricing && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('pricing')}
+                className={`rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap ${
+                  activeTab === 'pricing' ? 'bg-[#2e5a27] text-[#faf8f5]' : 'text-[#596157]'
+                }`}
+              >
+                Dynamic Pricing JSON
+              </button>
+            )}
+          </div>
         </div>
       </div>
+
+      {/* Archivio Documenti per Agriturismo o Evento (alimenta l'AI Copilot) */}
+      <section className="rounded-2xl border border-[#e4dfd5] bg-white p-6 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#e4dfd5] pb-3">
+          <div className="flex items-center gap-2">
+            <FileText className="h-4 w-4 text-[#2e5a27]" />
+            <div>
+              <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
+                Archivio Documenti per Risposte AI (Agriturismi &amp; Eventi)
+              </h2>
+              <p className="text-xs text-[#596157]">
+                Carica schede informative per singolo agriturismo o evento (salvate in database/cache locale della piattaforma): l’AI usa questi testi per rispondere con precisione.
+              </p>
+            </div>
+          </div>
+          <span className="font-mono text-xs text-[#2e5a27]">
+            {appState.copilotDocs.length} documenti attivi
+          </span>
+        </div>
+
+        <div className="grid gap-6 lg:grid-cols-12">
+          <form onSubmit={handleSaveCopilotDoc} className="space-y-3 lg:col-span-6">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-medium text-[#1f261e]">Argomento documento</label>
+                <div className="mt-1 grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDocTopicType('agriturismo');
+                      setDocTargetName(appState.agriturismi[0]?.name ?? 'Podere San Giorgio');
+                    }}
+                    className={`rounded-lg border py-1.5 text-xs font-medium ${
+                      docTopicType === 'agriturismo'
+                        ? 'border-[#2e5a27] bg-[#eef3ec] text-[#2e5a27]'
+                        : 'border-[#e4dfd5] bg-[#faf8f5] text-[#596157]'
+                    }`}
+                  >
+                    Agriturismo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDocTopicType('evento');
+                      setDocTargetName(FARM_EVENTS[0]?.title ?? 'Evento L.A.R.');
+                    }}
+                    className={`rounded-lg border py-1.5 text-xs font-medium ${
+                      docTopicType === 'evento'
+                        ? 'border-[#2e5a27] bg-[#eef3ec] text-[#2e5a27]'
+                        : 'border-[#e4dfd5] bg-[#faf8f5] text-[#596157]'
+                    }`}
+                  >
+                    Evento
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#1f261e]">
+                  {docTopicType === 'agriturismo' ? 'Seleziona Agriturismo' : 'Seleziona Evento'}
+                </label>
+                <select
+                  value={docTargetName}
+                  onChange={(e) => setDocTargetName(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-1.5 text-xs"
+                >
+                  {targetOptions.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-medium text-[#1f261e]">Titolo scheda / documento</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Es. Regolamento Degustazioni & Orari"
+                  value={docTitle}
+                  onChange={(e) => setDocTitle(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#1f261e]">Carica file (.txt, .md, .csv)</label>
+                <label className="mt-1 flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-[#2e5a27]/40 bg-[#faf8f5] px-3 py-2 text-xs font-medium text-[#2e5a27] hover:bg-[#eef3ec]">
+                  <Upload className="h-3.5 w-3.5" />
+                  <span className="truncate">
+                    {docFileName ?? 'Sfoglia file testuale'}
+                  </span>
+                  <input
+                    type="file"
+                    accept=".txt,.md,.csv,text/plain"
+                    onChange={handleUploadDocFile}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#1f261e]">
+                Contenuto informativo da usare nelle risposte AI
+              </label>
+              <textarea
+                rows={3}
+                required
+                value={docContent}
+                onChange={(e) => setDocContent(e.target.value)}
+                placeholder="Inserisci orari, dettagli menu, modalità evento, parcheggi o istruzioni utili..."
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] p-3 text-xs leading-relaxed"
+              />
+            </div>
+
+            {docNotice && (
+              <p className="rounded-lg bg-[#eef3ec] px-3 py-2 text-xs text-[#2e5a27]">
+                {docNotice}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              className="inline-flex items-center gap-2 rounded-lg bg-[#2e5a27] px-4 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c]"
+            >
+              Salva Documento nell’Archivio Copilot
+            </button>
+          </form>
+
+          <div className="space-y-2.5 lg:col-span-6">
+            <p className="text-xs font-semibold text-[#596157]">
+              Documenti caricati per argomento ({appState.copilotDocs.length})
+            </p>
+            <div className="max-h-64 space-y-2.5 overflow-y-auto pr-1">
+              {appState.copilotDocs.map((doc) => (
+                <div
+                  key={doc.id}
+                  className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3.5 text-xs space-y-1.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="font-semibold text-[#b85d3b] uppercase">
+                        {doc.topicType}
+                      </span>
+                      <span className="text-[#596157]"> · {doc.targetName}</span>
+                      <h3 className="mt-0.5 font-semibold text-[#1f261e]">{doc.title}</h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => deleteCopilotDoc(doc.id)}
+                      aria-label={`Elimina ${doc.title}`}
+                      className="rounded p-1 text-[#596157] hover:bg-white hover:text-[#b85d3b]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <p className="leading-relaxed text-[#596157]">{doc.content}</p>
+                  <p className="text-[11px] text-[#596157]">
+                    Caricato da {doc.updatedBy}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* Tab 1: Recensioni */}
       {activeTab === 'recensioni' && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#e4dfd5] bg-white p-4">
-            <div className="flex items-center gap-2 text-xs font-medium text-[#1f261e]">
+            <div className="flex items-center gap-2 text-xs text-[#1f261e]">
               <MessageSquareQuote className="h-4 w-4 text-[#2e5a27]" />
-              <span>Tono risposta desiderato:</span>
+              <span>
+                Stile risposta unificato: <strong>Cordiale e Professionale</strong> · Regola bilingue: italiano su recensioni italiane, inglese su altre lingue.
+              </span>
             </div>
             <div className="flex gap-1.5">
-              {(['cordiale', 'professionale', 'bilingue'] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setReplyTone(t)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-medium capitalize ${
-                    replyTone === t
-                      ? 'bg-[#2e5a27] text-[#faf8f5]'
-                      : 'border border-[#e4dfd5] bg-[#faf8f5] text-[#596157]'
-                  }`}
-                >
-                  {t}
-                </button>
-              ))}
+              <button
+                type="button"
+                onClick={() => setLanguageMode('auto_it_en')}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap ${
+                  languageMode === 'auto_it_en'
+                    ? 'bg-[#2e5a27] text-[#faf8f5]'
+                    : 'border border-[#e4dfd5] bg-[#faf8f5] text-[#596157]'
+                }`}
+              >
+                Auto Bilingue (IT / EN)
+              </button>
+              <button
+                type="button"
+                onClick={() => setLanguageMode('solo_it')}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap ${
+                  languageMode === 'solo_it'
+                    ? 'bg-[#2e5a27] text-[#faf8f5]'
+                    : 'border border-[#e4dfd5] bg-[#faf8f5] text-[#596157]'
+                }`}
+              >
+                Solo Italiano
+              </button>
             </div>
           </div>
 
@@ -223,12 +552,16 @@ export const CopilotGestorePage: React.FC = () => {
                     <span className="font-mono tabular-nums">{rev.rating}/5</span>
                     <span aria-hidden="true"> · </span>
                     <span>{rev.dateLabel}</span>
+                    <span aria-hidden="true"> · </span>
+                    <span className="text-[#2e5a27]">
+                      Risposta attesa: {languageMode === 'solo_it' || isProbablyItalian(rev.text) ? 'Italiano' : 'Inglese'}
+                    </span>
                   </div>
                   <button
                     type="button"
                     onClick={() => void handleGenerateReviewReply(rev)}
                     disabled={loadingReviewId === rev.id}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#2e5a27] px-3.5 py-1.5 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#2e5a27] px-3.5 py-1.5 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] disabled:opacity-50 whitespace-nowrap"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                     {loadingReviewId === rev.id ? 'Generazione...' : 'Genera bozza risposta'}

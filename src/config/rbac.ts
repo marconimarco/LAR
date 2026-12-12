@@ -40,7 +40,7 @@ export const RBAC_ROUTES: NavRouteConfig[] = [
   {
     path: '/operazioni',
     label: 'Agenda Operativa',
-    shortDesc: 'Accoglienza, turni e arrivi del giorno',
+    shortDesc: 'Accoglienza, monitoraggio PIN e arrivi di rete',
     allowedRoles: ['admin', 'member', 'staff'],
     section: 'gestione',
   },
@@ -62,14 +62,14 @@ export const RBAC_ROUTES: NavRouteConfig[] = [
     path: '/checkin-istituzionale',
     label: 'Check-in Questura/ISTAT',
     shortDesc: 'Alloggiati Web e ISTAT Ross 1000',
-    allowedRoles: ['admin', 'member', 'staff'],
+    allowedRoles: ['admin', 'member'],
     section: 'gestione',
   },
   {
     path: '/turni-staff',
     label: 'Turni Staff',
     shortDesc: 'Planner operativo offline e coda sync',
-    allowedRoles: ['admin', 'member', 'staff'],
+    allowedRoles: ['admin', 'member'],
     section: 'gestione',
   },
   {
@@ -83,7 +83,7 @@ export const RBAC_ROUTES: NavRouteConfig[] = [
     path: '/rete-associati',
     label: 'Scambi Filiera Corta',
     shortDesc: 'Ordini tra agriturismi associati',
-    allowedRoles: ['admin', 'member'],
+    allowedRoles: ['admin', 'member', 'staff'],
     section: 'rete',
   },
   {
@@ -111,14 +111,14 @@ export const RBAC_ROUTES: NavRouteConfig[] = [
     path: '/smart-energy',
     label: 'Smart Energy & CER',
     shortDesc: 'Analisi bollette AI, picchi e simulatore CER',
-    allowedRoles: ['admin', 'member'],
+    allowedRoles: ['admin', 'member', 'staff'],
     section: 'gestione',
   },
   {
     path: '/bandi-finanza',
     label: 'Bandi & Finanza AI',
     shortDesc: 'Matching PR FESR, PSR, transizione ed enoturismo',
-    allowedRoles: ['admin', 'member'],
+    allowedRoles: ['admin', 'member', 'staff'],
     section: 'rete',
   },
   {
@@ -137,8 +137,8 @@ export const RBAC_ROUTES: NavRouteConfig[] = [
   },
   {
     path: '/percorsi-quantum',
-    label: 'Percorsi Quantum QUBO',
-    shortDesc: 'Formulazione QUBO e solver Simulated Annealing',
+    label: 'Percorsi Logistici L.A.R.',
+    shortDesc: 'Pianificatore giri ritiri/consegne inter-podere',
     allowedRoles: ['admin', 'member', 'staff'],
     section: 'rete',
   },
@@ -160,14 +160,14 @@ export const RBAC_ROUTES: NavRouteConfig[] = [
     path: '/crittografia-e2e',
     label: 'Crittografia E2E & PQC',
     shortDesc: 'AES-GCM 256 Web Crypto e handshake PQC mock',
-    allowedRoles: ['admin', 'member'],
+    allowedRoles: ['admin', 'member', 'staff'],
     section: 'rete',
   },
   {
     path: '/secure-vault',
     label: 'L.A.R. Secure Vault',
-    shortDesc: 'Chat effimera anti-screenshot per Direttivo/Titolari',
-    allowedRoles: ['admin', 'member'],
+    shortDesc: 'Chat effimera anti-screenshot per Direttivo, Titolari & Staff',
+    allowedRoles: ['admin', 'member', 'staff'],
     section: 'rete',
   },
   {
@@ -187,14 +187,14 @@ export const RBAC_ROUTES: NavRouteConfig[] = [
   {
     path: '/checkin-ospite',
     label: 'Self Check-in PIN',
-    shortDesc: 'PIN smart-lock temporaneo 24h',
-    allowedRoles: ['admin', 'member', 'staff', 'guest'],
+    shortDesc: 'Invio documento e PIN dal titolare',
+    allowedRoles: ['admin', 'member', 'guest'],
     section: 'ospiti',
   },
   {
     path: '/menu-qr',
     label: 'Menù QR & Passaporti',
-    shortDesc: 'Piatti, allergeni, vini e tracciabilità',
+    shortDesc: 'Piatti, allergeni, vini e Bottega',
     allowedRoles: ['admin', 'member', 'staff', 'guest'],
     section: 'ospiti',
   },
@@ -215,7 +215,7 @@ export const RBAC_ROUTES: NavRouteConfig[] = [
   {
     path: '/prenotazioni-ospite',
     label: 'Le Mie Richieste',
-    shortDesc: 'Soggiorni, ordini al tavolo e coda',
+    shortDesc: 'Soggiorni, check-in, adozioni e bottega',
     allowedRoles: ['guest'],
     section: 'ospiti',
   },
@@ -223,8 +223,8 @@ export const RBAC_ROUTES: NavRouteConfig[] = [
     path: '/conformita-legale',
     label: 'Conformità & AI Act',
     shortDesc: 'GDPR, Reg. UE 2024/1689 e NIS2',
-    allowedRoles: ['admin', 'member', 'staff', 'guest'],
-    section: 'ospiti',
+    allowedRoles: ['admin', 'member', 'staff'],
+    section: 'rete',
   },
 ];
 

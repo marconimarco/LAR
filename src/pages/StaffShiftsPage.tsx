@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarClock, Check, Plus, RefreshCw } from 'lucide-react';
 import { useLar } from '../context/LarContext';
 import type { ShiftArea } from '../types/lar';
@@ -14,6 +14,14 @@ const AREAS: ShiftArea[] = [
 export const StaffShiftsPage: React.FC = () => {
   const { activeProfile, appState, addStaffShift, toggleStaffShiftStatus, isOnline } = useLar();
 
+  const isMemberLocked = activeProfile.role === 'member' && Boolean(activeProfile.structureId);
+  const [selectedStructureId, setSelectedStructureId] = useState<string>(
+    activeProfile.structureId ?? 'ALL'
+  );
+  const [targetStructureId, setTargetStructureId] = useState<string>(
+    activeProfile.structureId ?? appState.agriturismi[0]?.id ?? ''
+  );
+
   const [areaFilter, setAreaFilter] = useState<'ALL' | ShiftArea>('ALL');
   const [staffName, setStaffName] = useState(activeProfile.fullName);
   const [area, setArea] = useState<ShiftArea>('Accoglienza & Check-in');
@@ -22,22 +30,26 @@ export const StaffShiftsPage: React.FC = () => {
   const [endTime, setEndTime] = useState('13:30');
   const [notes, setNotes] = useState('');
 
-  const myStructureId = activeProfile.structureId ?? appState.agriturismi[0].id;
+  useEffect(() => {
+    setStaffName(activeProfile.fullName);
+    setSelectedStructureId(activeProfile.structureId ?? 'ALL');
+    setTargetStructureId(activeProfile.structureId ?? appState.agriturismi[0]?.id ?? '');
+  }, [activeProfile.fullName, activeProfile.structureId, appState.agriturismi]);
 
   const visibleShifts = useMemo(() => {
     return appState.staffShifts.filter((s) => {
       const matchesStructure =
-        !activeProfile.structureId || s.agriturismoId === activeProfile.structureId;
+        selectedStructureId === 'ALL' || s.agriturismoId === selectedStructureId;
       const matchesArea = areaFilter === 'ALL' || s.area === areaFilter;
       return matchesStructure && matchesArea;
     });
-  }, [activeProfile.structureId, appState.staffShifts, areaFilter]);
+  }, [selectedStructureId, appState.staffShifts, areaFilter]);
 
   const handleCreateShift = (event: React.FormEvent) => {
     event.preventDefault();
     if (!staffName.trim()) return;
     addStaffShift({
-      agriturismoId: myStructureId,
+      agriturismoId: targetStructureId || appState.agriturismi[0].id,
       staffName: staffName.trim(),
       area,
       date,
@@ -50,16 +62,42 @@ export const StaffShiftsPage: React.FC = () => {
 
   return (
     <div className="space-y-8">
-      <div className="border-b border-[#e4dfd5] pb-5">
-        <p className="text-xs font-medium text-[#b85d3b]">
-          Pianificazione Turni Offline-First · Coda lar-sync-queue
-        </p>
-        <h1 className="mt-1 font-serif text-3xl font-semibold text-[#1f261e]">
-          Turni Staff &amp; Copertura Operativa
-        </h1>
-        <p className="mt-1 text-sm text-[#596157]">
-          Organizza e aggiorna i turni di accoglienza, cantina, campagna e cucina. Le modifiche offline vengono sincronizzate automaticamente al ripristino della rete.
-        </p>
+      <div className="flex flex-col justify-between gap-4 border-b border-[#e4dfd5] pb-5 sm:flex-row sm:items-end">
+        <div>
+          <p className="text-xs font-medium text-[#b85d3b]">
+            Pianificazione Turni Offline-First · Coda lar-sync-queue
+          </p>
+          <h1 className="mt-1 font-serif text-3xl font-semibold text-[#1f261e]">
+            Turni Staff &amp; Copertura Operativa
+          </h1>
+          <p className="mt-1 text-sm text-[#596157]">
+            Organizza e aggiorna i turni di accoglienza, cantina, campagna e cucina. Le modifiche offline vengono sincronizzate automaticamente al ripristino della rete.
+          </p>
+        </div>
+
+        {!isMemberLocked && (
+          <div className="shrink-0">
+            <label className="block text-[11px] font-medium text-[#596157]">
+              Filtra struttura
+            </label>
+            <select
+              value={selectedStructureId}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSelectedStructureId(val);
+                if (val !== 'ALL') setTargetStructureId(val);
+              }}
+              className="mt-1 rounded-xl border border-[#e4dfd5] bg-white px-3 py-2 text-xs font-medium text-[#1f261e]"
+            >
+              <option value="ALL">Tutte le strutture ({appState.agriturismi.length})</option>
+              {appState.agriturismi.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name} ({a.province})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       <div className="grid gap-8 lg:grid-cols-12">
@@ -73,6 +111,23 @@ export const StaffShiftsPage: React.FC = () => {
               Assegna nuovo turno
             </h2>
           </div>
+
+          {!isMemberLocked && (
+            <div>
+              <label className="block text-xs font-medium text-[#1f261e]">Struttura</label>
+              <select
+                value={targetStructureId}
+                onChange={(e) => setTargetStructureId(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+              >
+                {appState.agriturismi.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name} ({a.province})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-medium text-[#1f261e]">Collaboratore</label>

@@ -49,6 +49,11 @@ export function loadAppState(): LarAppState {
       secureVaultMessages: parsed.secureVaultMessages ?? [],
       emergencyCheckedIds: parsed.emergencyCheckedIds ?? [],
       aiDecisionAudits: parsed.aiDecisionAudits ?? [],
+      copilotDocs: parsed.copilotDocs ?? INITIAL_APP_STATE.copilotDocs,
+      legalSections: parsed.legalSections ?? INITIAL_APP_STATE.legalSections,
+      legalLastCheckedAt: parsed.legalLastCheckedAt ?? INITIAL_APP_STATE.legalLastCheckedAt,
+      nis2LastRuleCheckAt: parsed.nis2LastRuleCheckAt ?? INITIAL_APP_STATE.nis2LastRuleCheckAt,
+      nis2RuleCheckSummary: parsed.nis2RuleCheckSummary ?? INITIAL_APP_STATE.nis2RuleCheckSummary,
     };
   } catch {
     return INITIAL_APP_STATE;

@@ -1,4 +1,4 @@
--- L.A.R. Smart Network - Schema relazionale PostgreSQL (Google Cloud SQL)
+-- L.A.R. Smart Network - Schema relazionale PostgreSQL (Neon / Cloud SQL)
 -- Eseguire su PostgreSQL 15+ con estensione pgcrypto abilitata.
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -16,19 +16,56 @@ CREATE TABLE IF NOT EXISTS users (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 2. Strutture Agrituristiche L.A.R.
+-- 2. Strutture Agrituristiche L.A.R. + Contesto RAG
 CREATE TABLE IF NOT EXISTS structures (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  slug TEXT UNIQUE NULL,
   name TEXT NOT NULL,
   province TEXT NOT NULL CHECK (province IN ('BO', 'MO', 'FE', 'RA', 'PR', 'PC', 'RE', 'FC', 'RN')),
   address TEXT NOT NULL,
+  municipality TEXT NOT NULL DEFAULT '',
+  owner_name TEXT NOT NULL DEFAULT '',
   owner_user_id UUID NULL REFERENCES users(id) ON DELETE SET NULL,
-  status TEXT NOT NULL DEFAULT 'attivo' CHECK (status IN ('attivo', 'in_revisione', 'sospeso')),
+  status TEXT NOT NULL DEFAULT 'attivo' CHECK (status IN ('attivo', 'revisione', 'in_revisione', 'sospeso')),
   rooms_total INT NOT NULL DEFAULT 6 CHECK (rooms_total >= 0),
+  rooms_occupied INT NOT NULL DEFAULT 0 CHECK (rooms_occupied >= 0),
   annual_fee_eur NUMERIC(10, 2) NOT NULL DEFAULT 650.00,
   fee_paid BOOLEAN NOT NULL DEFAULT TRUE,
+  monthly_revenue_eur NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+  price_per_night_eur NUMERIC(10, 2) NOT NULL DEFAULT 110.00,
+  certifications TEXT[] NOT NULL DEFAULT '{}',
+  specialties TEXT[] NOT NULL DEFAULT '{}',
+  experiences TEXT[] NOT NULL DEFAULT '{}',
+  allergen_options TEXT[] NOT NULL DEFAULT '{}',
+  ebike_charging BOOLEAN NOT NULL DEFAULT FALSE,
+  luggage_transfer_hub BOOLEAN NOT NULL DEFAULT FALSE,
+  workation_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  description TEXT NOT NULL DEFAULT '',
+  rag_notes TEXT NOT NULL DEFAULT '',
+  image_url TEXT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE structures ADD COLUMN IF NOT EXISTS slug TEXT UNIQUE NULL;
+ALTER TABLE structures ADD COLUMN IF NOT EXISTS municipality TEXT NOT NULL DEFAULT '';
+ALTER TABLE structures ADD COLUMN IF NOT EXISTS owner_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE structures ADD COLUMN IF NOT EXISTS rooms_occupied INT NOT NULL DEFAULT 0;
+ALTER TABLE structures ADD COLUMN IF NOT EXISTS monthly_revenue_eur NUMERIC(10, 2) NOT NULL DEFAULT 0.00;
+ALTER TABLE structures ADD COLUMN IF NOT EXISTS price_per_night_eur NUMERIC(10, 2) NOT NULL DEFAULT 110.00;
+ALTER TABLE structures ADD COLUMN IF NOT EXISTS certifications TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE structures ADD COLUMN IF NOT EXISTS specialties TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE structures ADD COLUMN IF NOT EXISTS experiences TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE structures ADD COLUMN IF NOT EXISTS allergen_options TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE structures ADD COLUMN IF NOT EXISTS ebike_charging BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE structures ADD COLUMN IF NOT EXISTS luggage_transfer_hub BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE structures ADD COLUMN IF NOT EXISTS workation_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE structures ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
+ALTER TABLE structures ADD COLUMN IF NOT EXISTS rag_notes TEXT NOT NULL DEFAULT '';
+ALTER TABLE structures ADD COLUMN IF NOT EXISTS image_url TEXT NULL;
+
+ALTER TABLE structures DROP CONSTRAINT IF EXISTS structures_status_check;
+ALTER TABLE structures ADD CONSTRAINT structures_status_check
+  CHECK (status IN ('attivo', 'revisione', 'in_revisione', 'sospeso'));
 
 ALTER TABLE users
   DROP CONSTRAINT IF EXISTS fk_users_structure;
@@ -37,29 +74,69 @@ ALTER TABLE users
   ADD CONSTRAINT fk_users_structure
   FOREIGN KEY (structure_id) REFERENCES structures(id) ON DELETE SET NULL;
 
--- 3. Prenotazioni & Self Check-in
+-- 3. Prenotazioni & Self Check-in con Approvazione Titolare
 CREATE TABLE IF NOT EXISTS reservations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  external_code TEXT UNIQUE NULL,
   structure_id UUID NOT NULL REFERENCES structures(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'camera' CHECK (kind IN ('camera', 'tavolo', 'workation')),
   guest_name TEXT NOT NULL,
   guest_email TEXT NULL,
   check_in DATE NOT NULL,
   check_out DATE NOT NULL,
+  guests_count INT NOT NULL DEFAULT 2,
+  experience_selected TEXT NOT NULL DEFAULT '',
+  total_eur NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
   pin_hash TEXT NULL,
-  status TEXT NOT NULL DEFAULT 'in_attesa' CHECK (status IN ('in_attesa', 'confermata', 'annullata')),
+  smart_lock_pin_display TEXT NULL,
+  smart_lock_expires_at TIMESTAMPTZ NULL,
+  check_in_status TEXT NOT NULL DEFAULT 'non_richiesto' CHECK (check_in_status IN ('non_richiesto', 'in_attesa_host', 'approvato')),
+  document_type TEXT NULL,
+  document_number_masked TEXT NULL,
+  status TEXT NOT NULL DEFAULT 'in_attesa' CHECK (status IN ('in_attesa', 'confermata', 'completata', 'annullata')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE reservations ADD COLUMN IF NOT EXISTS external_code TEXT UNIQUE NULL;
+ALTER TABLE reservations ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'camera';
+ALTER TABLE reservations ADD COLUMN IF NOT EXISTS guests_count INT NOT NULL DEFAULT 2;
+ALTER TABLE reservations ADD COLUMN IF NOT EXISTS experience_selected TEXT NOT NULL DEFAULT '';
+ALTER TABLE reservations ADD COLUMN IF NOT EXISTS total_eur NUMERIC(10, 2) NOT NULL DEFAULT 0.00;
+ALTER TABLE reservations ADD COLUMN IF NOT EXISTS smart_lock_pin_display TEXT NULL;
+ALTER TABLE reservations ADD COLUMN IF NOT EXISTS smart_lock_expires_at TIMESTAMPTZ NULL;
+ALTER TABLE reservations ADD COLUMN IF NOT EXISTS check_in_status TEXT NOT NULL DEFAULT 'non_richiesto';
+ALTER TABLE reservations ADD COLUMN IF NOT EXISTS document_type TEXT NULL;
+ALTER TABLE reservations ADD COLUMN IF NOT EXISTS document_number_masked TEXT NULL;
+
+ALTER TABLE reservations DROP CONSTRAINT IF EXISTS reservations_status_check;
+ALTER TABLE reservations ADD CONSTRAINT reservations_status_check
+  CHECK (status IN ('in_attesa', 'confermata', 'completata', 'annullata'));
+
+ALTER TABLE reservations DROP CONSTRAINT IF EXISTS reservations_check_in_status_check;
+ALTER TABLE reservations ADD CONSTRAINT reservations_check_in_status_check
+  CHECK (check_in_status IN ('non_richiesto', 'in_attesa_host', 'approvato'));
 
 -- 4. Voci Menù Digitale QR
 CREATE TABLE IF NOT EXISTS menu_items (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   structure_id UUID NOT NULL REFERENCES structures(id) ON DELETE CASCADE,
+  course TEXT NOT NULL DEFAULT 'primo',
   name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  title_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  description_json JSONB NOT NULL DEFAULT '{}'::jsonb,
   allergens TEXT[] NOT NULL DEFAULT '{}',
   price_cents INT NOT NULL CHECK (price_cents >= 0),
+  suggested_wine_id TEXT NOT NULL DEFAULT '',
   language TEXT NOT NULL DEFAULT 'it' CHECK (language IN ('it', 'en', 'de', 'fr')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS course TEXT NOT NULL DEFAULT 'primo';
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS title_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS description_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS suggested_wine_id TEXT NOT NULL DEFAULT '';
 
 -- 5. Audit ISO & Qualità di Rete
 CREATE TABLE IF NOT EXISTS iso_audits (
@@ -140,9 +217,11 @@ CREATE INDEX IF NOT EXISTS idx_users_created_at ON users(created_at DESC);
 
 CREATE INDEX IF NOT EXISTS idx_structures_owner_user_id ON structures(owner_user_id);
 CREATE INDEX IF NOT EXISTS idx_structures_created_at ON structures(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_structures_slug ON structures(slug);
 
 CREATE INDEX IF NOT EXISTS idx_reservations_structure_id ON reservations(structure_id);
 CREATE INDEX IF NOT EXISTS idx_reservations_created_at ON reservations(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_reservations_external_code ON reservations(external_code);
 
 CREATE INDEX IF NOT EXISTS idx_menu_items_structure_id ON menu_items(structure_id);
 CREATE INDEX IF NOT EXISTS idx_menu_items_created_at ON menu_items(created_at DESC);
@@ -182,6 +261,13 @@ CREATE POLICY rls_reservations_tenant ON reservations
   USING (
     current_setting('app.current_role', true) = 'admin'
     OR structure_id::text = current_setting('app.current_structure_id', true)
+    OR (
+      current_setting('app.current_role', true) = 'guest'
+      AND (
+        LOWER(COALESCE(guest_email, '')) = LOWER(COALESCE(current_setting('app.current_user_email', true), ''))
+        OR COALESCE(current_setting('app.current_user_email', true), '') = ''
+      )
+    )
   );
 
 DROP POLICY IF EXISTS rls_menu_items_tenant ON menu_items;
@@ -209,7 +295,14 @@ CREATE OR REPLACE VIEW v_tenant_reservations AS
 SELECT r.*
 FROM reservations r
 WHERE current_setting('app.current_role', true) = 'admin'
-   OR r.structure_id::text = current_setting('app.current_structure_id', true);
+   OR r.structure_id::text = current_setting('app.current_structure_id', true)
+   OR (
+     current_setting('app.current_role', true) = 'guest'
+     AND (
+       LOWER(COALESCE(r.guest_email, '')) = LOWER(COALESCE(current_setting('app.current_user_email', true), ''))
+       OR COALESCE(current_setting('app.current_user_email', true), '') = ''
+     )
+   );
 
 CREATE OR REPLACE VIEW v_tenant_iso_audits AS
 SELECT a.*

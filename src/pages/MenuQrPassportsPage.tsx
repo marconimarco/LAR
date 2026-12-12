@@ -39,19 +39,19 @@ export const MenuQrPassportsPage: React.FC = () => {
     searchParams.get('lot')
   );
 
-  // Abbinamento Vini AI per piatto
+  // Consiglio Sommelier AI (facoltativo) per singolo piatto
   const [pairingDishId, setPairingDishId] = useState<string | null>(null);
   const [pairingResults, setPairingResults] = useState<
     Record<string, { text: string; notice: string | null }>
   >({});
 
-  // Acquisto prodotti al tavolo
-  const [tableNumber, setTableNumber] = useState('Tavolo 04');
-  const [selectedLotForTable, setSelectedLotForTable] = useState<string>(
+  // Prenotazione Bottega & Ritiro al Check-out (senza ordini impersonali al tavolo)
+  const [pickupReference, setPickupReference] = useState('Ritiro al Check-out');
+  const [selectedLotForShop, setSelectedLotForShop] = useState<string>(
     PRODUCT_PASSPORTS[0].lotCode
   );
-  const [tableQty, setTableQty] = useState(1);
-  const [tableFeedback, setTableFeedback] = useState<string | null>(null);
+  const [shopQty, setShopQty] = useState(1);
+  const [shopFeedback, setShopFeedback] = useState<string | null>(null);
 
   useEffect(() => {
     const qrType = searchParams.get('qr');
@@ -97,12 +97,12 @@ export const MenuQrPassportsPage: React.FC = () => {
     const dishName = dish.title[lang];
 
     const result = await callAI({
-      prompt: `Lingua: ${lang.toUpperCase()}. Piatto: "${dishName}" (${dish.description[lang]}). Consiglia in 2 frasi il miglior abbinamento scegliendo tra i vini L.A.R. Emilia-Romagna: Pignoletto sui Lieviti (Podere San Giorgio), Lambrusco Grasparossa Secco (Corte delle Querce), Romagna Albana DOCG (Cascina delle Vigne Antiche).`,
+      prompt: `Lingua: ${lang.toUpperCase()}. Piatto: "${dishName}" (${dish.description[lang]}). Consiglia in 2 frasi l'abbinamento enologico ideale scegliendo tra i vini L.A.R. Emilia-Romagna: Pignoletto sui Lieviti (Podere San Giorgio), Lambrusco Grasparossa Secco (Corte delle Querce), Romagna Albana DOCG (Cascina delle Vigne Antiche).`,
       systemInstruction:
-        'Sei il sommelier della rete L.A.R. Emilia-Romagna. Sii conciso, tecnico ma accessibile, e cita cantina e lotto.',
+        'Sei il sommelier della rete L.A.R. Emilia-Romagna. Dai un suggerimento facoltativo di gusto e cita cantina e lotto.',
       isOnline,
       fallbackGenerator: () =>
-        `Abbinamento consigliato: ${wineMatch.productName} (${wineMatch.agriturismoName}, Lotto ${wineMatch.lotCode}). ${wineMatch.story}`,
+        `Consiglio del Sommelier: ${wineMatch.productName} (${wineMatch.agriturismoName}, Lotto ${wineMatch.lotCode}). ${wineMatch.story}`,
     });
 
     setPairingResults((prev) => ({
@@ -112,23 +112,23 @@ export const MenuQrPassportsPage: React.FC = () => {
     setPairingDishId(null);
   };
 
-  const handleTableOrder = (event: React.FormEvent) => {
+  const handleShopReservation = (event: React.FormEvent) => {
     event.preventDefault();
     const product: ProductPassport | undefined = PRODUCT_PASSPORTS.find(
-      (p) => p.lotCode === selectedLotForTable
+      (p) => p.lotCode === selectedLotForShop
     );
     if (!product) return;
 
     const order = createTableOrder({
       agriturismoName: product.agriturismoName,
-      tableNumber,
+      tableNumber: pickupReference.trim() || 'Ritiro in Bottega',
       lotCode: product.lotCode,
       productName: product.productName,
       unitPriceEur: product.priceEur,
-      quantity: tableQty,
+      quantity: shopQty,
     });
-    setTableFeedback(
-      `Ordine ${order.id} registrato per ${order.tableNumber}: ${order.quantity}x ${order.productName} (€ ${order.totalEur}). Accreditati € ${order.cashbackEarnedEur.toFixed(
+    setShopFeedback(
+      `Prenotazione Bottega ${order.id} salvata (${order.tableNumber}): ${order.quantity}x ${order.productName} (€ ${order.totalEur}). Accreditati € ${order.cashbackEarnedEur.toFixed(
         2
       )} sul Passaporto Fidelity!`
     );
@@ -139,13 +139,13 @@ export const MenuQrPassportsPage: React.FC = () => {
       <div className="flex flex-col justify-between gap-4 border-b border-[#e4dfd5] pb-5 sm:flex-row sm:items-end">
         <div>
           <p className="text-xs font-medium text-[#b85d3b]">
-            Accesso Diretto via QR Code · Tavolo &amp; Bottega
+            Accesso Diretto via QR Code · Carta dei Piatti &amp; Bottega
           </p>
           <h1 className="mt-1 font-serif text-3xl font-semibold text-[#1f261e]">
             Menù Digitale QR &amp; Passaporto Prodotto
           </h1>
           <p className="mt-1 text-sm text-[#596157]">
-            Filtra i piatti per allergeni e lingua, richiedi l’abbinamento vini L.A.R. e verifica l’origine tracciata dei prodotti.
+            Consulta i piatti del giorno con filtro allergeni e traduzione istantanea, chiedi un consiglio al Sommelier e verifica l’origine tracciata dei lotti in Bottega.
           </p>
         </div>
 
@@ -157,7 +157,7 @@ export const MenuQrPassportsPage: React.FC = () => {
               activeTab === 'menu' ? 'bg-[#2e5a27] text-[#faf8f5]' : 'text-[#596157]'
             }`}
           >
-            Menù QR &amp; Acquisto al Tavolo
+            Menù QR &amp; Sommelier
           </button>
           <button
             type="button"
@@ -208,11 +208,16 @@ export const MenuQrPassportsPage: React.FC = () => {
       {activeTab === 'menu' ? (
         <div className="grid gap-8 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-8">
-            {/* Filtro Esclusione Allergeni */}
+            {/* Filtro Esclusione Allergeni + nota accoglienza */}
             <div className="rounded-xl border border-[#e4dfd5] bg-white p-4">
-              <p className="text-xs font-semibold text-[#1f261e]">
-                Escludi allergeni dal menù:
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[#1f261e]">
+                  Escludi allergeni dal menù:
+                </p>
+                <p className="text-[11px] text-[#596157]">
+                  Al tavolo ordini direttamente a voce con il titolare o il personale di sala.
+                </p>
+              </div>
               <div className="mt-2.5 flex flex-wrap gap-2">
                 {ALL_ALLERGENS.map((allergen) => {
                   const active = excludedAllergens.includes(allergen);
@@ -278,7 +283,7 @@ export const MenuQrPassportsPage: React.FC = () => {
                       className="inline-flex items-center gap-1.5 rounded-lg border border-[#2e5a27]/30 bg-[#eef3ec] px-3 py-1.5 text-xs font-medium text-[#2e5a27] hover:bg-[#e0ebe0] whitespace-nowrap"
                     >
                       <Wine className="h-3.5 w-3.5" />
-                      {isPairingLoading ? 'Sommelier AI...' : 'Abbinamento Vino L.A.R.'}
+                      {isPairingLoading ? 'Sommelier AI...' : 'Consiglio Vino (Facoltativo)'}
                     </button>
                   </div>
 
@@ -286,9 +291,12 @@ export const MenuQrPassportsPage: React.FC = () => {
                     <div className="mt-3 rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3.5 text-xs leading-relaxed text-[#1f261e]">
                       <p className="flex items-center gap-1.5 font-semibold text-[#2e5a27]">
                         <Sparkles className="h-3.5 w-3.5" />
-                        Consiglio del Sommelier L.A.R.
+                        Suggerimento Sommelier della Cantina (senza vincoli)
                       </p>
                       <p className="mt-1">{pairing.text}</p>
+                      <p className="mt-1 text-[11px] text-[#596157]">
+                        È solo un consiglio di abbinamento: puoi ordinare liberamente qualsiasi portata e vino parlando con l’agriturismo.
+                      </p>
                       {pairing.notice && (
                         <p className="mt-1.5 flex items-center gap-1 text-[11px] text-[#b85d3b]">
                           <AlertCircle className="h-3 w-3 shrink-0" />
@@ -302,32 +310,32 @@ export const MenuQrPassportsPage: React.FC = () => {
             })}
           </div>
 
-          {/* Acquisto prodotti al tavolo */}
+          {/* Prenotazione Bottega per Ritiro al Check-out + QR Menù */}
           <aside className="space-y-4 lg:col-span-4">
             <form
-              onSubmit={handleTableOrder}
+              onSubmit={handleShopReservation}
               className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6"
             >
               <div className="flex items-center gap-2 border-b border-[#e4dfd5] pb-3">
                 <ShoppingBag className="h-4 w-4 text-[#b85d3b]" />
                 <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
-                  Acquista prodotti al tavolo
+                  Bottega · Ritiro al Check-out
                 </h2>
               </div>
 
               <p className="text-xs leading-relaxed text-[#596157]">
-                Ordina bottiglie, olio DOP o formaggi direttamente al tavolo o per il ritiro al check-out con 5% cashback immediato.
+                Al tavolo ordini sempre di persona con la famiglia ospitante. Se invece vuoi portare a casa bottiglie, olio DOP o formaggi, puoi prenotare qui il pacco da ritirare in Bottega alla partenza (con 5% cashback Fidelity).
               </p>
 
               <div>
                 <label className="block text-xs font-medium text-[#1f261e]">
-                  Tavolo / Camera
+                  Modalità / Riferimento ritiro
                 </label>
                 <input
                   required
                   type="text"
-                  value={tableNumber}
-                  onChange={(e) => setTableNumber(e.target.value)}
+                  value={pickupReference}
+                  onChange={(e) => setPickupReference(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
                 />
               </div>
@@ -337,8 +345,8 @@ export const MenuQrPassportsPage: React.FC = () => {
                   Prodotto tracciato L.A.R.
                 </label>
                 <select
-                  value={selectedLotForTable}
-                  onChange={(e) => setSelectedLotForTable(e.target.value)}
+                  value={selectedLotForShop}
+                  onChange={(e) => setSelectedLotForShop(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
                 >
                   {PRODUCT_PASSPORTS.map((p) => (
@@ -356,16 +364,16 @@ export const MenuQrPassportsPage: React.FC = () => {
                   type="number"
                   min={1}
                   max={12}
-                  value={tableQty}
-                  onChange={(e) => setTableQty(Number(e.target.value))}
+                  value={shopQty}
+                  onChange={(e) => setShopQty(Number(e.target.value))}
                   className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm tabular-nums"
                 />
               </div>
 
-              {tableFeedback && (
+              {shopFeedback && (
                 <div className="flex items-start gap-2 rounded-lg bg-[#eef3ec] p-3 text-xs text-[#2e5a27]">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>{tableFeedback}</span>
+                  <span>{shopFeedback}</span>
                 </div>
               )}
 
@@ -373,14 +381,14 @@ export const MenuQrPassportsPage: React.FC = () => {
                 type="submit"
                 className="w-full rounded-lg bg-[#2e5a27] px-4 py-2.5 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c]"
               >
-                Ordina al tavolo
+                Prenota ritiro in Bottega
               </button>
             </form>
 
             <div className="rounded-2xl border border-[#e4dfd5] bg-white p-5 text-center">
               <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1f261e]">
                 <QrCode className="h-4 w-4 text-[#2e5a27]" />
-                QR Tavolo Rapido
+                QR Menù Struttura
               </p>
               <div className="mt-3 flex justify-center">
                 {(() => {

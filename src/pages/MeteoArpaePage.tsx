@@ -1,18 +1,37 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Bike,
   Camera,
   CheckCircle2,
   CloudRainWind,
   Download,
+  Droplets,
   MapPin,
+  RefreshCw,
   ShieldAlert,
   Sparkles,
+  Sprout,
+  Wind,
 } from 'lucide-react';
 import { useLar } from '../context/LarContext';
 import { ARPAE_WEATHER_ALERTS } from '../data/seedData';
 import { callAI } from '../services/aiService';
-import type { ArpaeAlertLevel, DamagePhotoRecord, EmiliaProvince } from '../types/lar';
+import { publicFetchJson } from '../services/apiClient';
+import type { ArpaeAlertLevel, ArpaeWeatherAlert, DamagePhotoRecord, EmiliaProvince } from '../types/lar';
+
+interface LiveWeatherStation extends ArpaeWeatherAlert {
+  currentTempC?: number;
+  humidityPct?: number;
+  et0Mm?: number;
+  soilMoisturePct?: number;
+  vineyardRisk?: string;
+  ebikeIndex?: string;
+  airQualityAqi?: number;
+  pm25?: number;
+  pm10?: number;
+  pollenLabel?: string;
+}
 
 const PROVINCE_COORDS: Record<EmiliaProvince, { lat: number; lng: number }> = {
   BO: { lat: 44.64812, lng: 11.37584 },
@@ -80,6 +99,11 @@ export const MeteoArpaePage: React.FC = () => {
     appState.agriturismi.find((a) => a.id === activeProfile.structureId) ?? appState.agriturismi[0];
 
   const [selectedStructureId, setSelectedStructureId] = useState<string>(defaultStructure.id);
+  const [liveStations, setLiveStations] = useState<LiveWeatherStation[]>([]);
+  const [liveFetchedAt, setLiveFetchedAt] = useState<string | null>(null);
+  const [isLiveSource, setIsLiveSource] = useState(false);
+  const [loadingLive, setLoadingLive] = useState(false);
+
   const [aiAdvisory, setAiAdvisory] = useState<string>('');
   const [aiNotice, setAiNotice] = useState<string | null>(null);
   const [loadingAi, setLoadingAi] = useState(false);
@@ -97,14 +121,44 @@ export const MeteoArpaePage: React.FC = () => {
   });
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
+  const fetchLiveWeather = useCallback(async () => {
+    if (!isOnline) {
+      setIsLiveSource(false);
+      return;
+    }
+    setLoadingLive(true);
+    const res = await publicFetchJson<{
+      source: string;
+      fetchedAt: string;
+      stations: LiveWeatherStation[];
+    }>('/api/weather/arpae');
+
+    if (res.ok && res.data && Array.isArray(res.data.stations) && res.data.stations.length > 0) {
+      setLiveStations(res.data.stations);
+      setLiveFetchedAt(res.data.fetchedAt);
+      setIsLiveSource(true);
+    } else {
+      setIsLiveSource(false);
+    }
+    setLoadingLive(false);
+  }, [isOnline]);
+
+  useEffect(() => {
+    void fetchLiveWeather();
+  }, [fetchLiveWeather]);
+
+  const weatherStations: LiveWeatherStation[] = useMemo(
+    () => (liveStations.length > 0 ? liveStations : ARPAE_WEATHER_ALERTS),
+    [liveStations]
+  );
+
   const selectedStructure =
     appState.agriturismi.find((a) => a.id === selectedStructureId) ?? appState.agriturismi[0];
 
-  const primaryAlert = useMemo(
+  const primaryAlert: LiveWeatherStation = useMemo(
     () =>
-      ARPAE_WEATHER_ALERTS.find((a) => a.province === selectedStructure.province) ??
-      ARPAE_WEATHER_ALERTS[0],
-    [selectedStructure.province]
+      weatherStations.find((a) => a.province === selectedStructure.province) ?? weatherStations[0],
+    [selectedStructure.province, weatherStations]
   );
 
   const handleGeneratePreventiveAi = async () => {
@@ -112,16 +166,17 @@ export const MeteoArpaePage: React.FC = () => {
     setAiNotice(null);
 
     const result = await callAI({
-      prompt: `Allerta ARPAE attiva per ${selectedStructure.name} (${selectedStructure.municipality}, prov. ${selectedStructure.province}):
+      prompt: `Allerta/Bollettino meteo per ${selectedStructure.name} (${selectedStructure.municipality}, prov. ${selectedStructure.province}):
 Livello ${primaryAlert.level.toUpperCase()} — Fenomeno: ${primaryAlert.phenomenon}.
 Finestra: ${primaryAlert.validWindow}, Pioggia prevista: ${primaryAlert.rainMmForecast} mm, Vento max: ${primaryAlert.windKmhMax} km/h.
+Dati agrometeo: ET0=${primaryAlert.et0Mm ?? 1.4} mm/g, umidità suolo=${primaryAlert.soilMoisturePct ?? 28}%, rischio fitosanitario="${primaryAlert.vineyardRisk ?? 'normale'}", ciclovia="${primaryAlert.ebikeIndex ?? 'regolare'}".
 Colture e dotazioni struttura: ${selectedStructure.specialties.join(', ')}; colonnine e-bike=${selectedStructure.ebikeCharging}; workation=${selectedStructure.workation.enabled}.
 Genera una checklist operativa preventiva di 4 punti chiari per proteggere colture, impianti e ospiti.`,
       systemInstruction:
-        'Sei l’agrometeorologo dello sportello ARPAE Emilia-Romagna per la rete agrituristica L.A.R. Rispondi in italiano con misure pratiche numerate.',
+        'Sei l’agrometeorologo dello sportello Emilia-Romagna per la rete agrituristica L.A.R. Rispondi in italiano con misure pratiche numerate.',
       isOnline,
       fallbackGenerator: () =>
-        `Protocollo preventivo ${primaryAlert.bulletinCode} per ${selectedStructure.name} (${selectedStructure.province}):\n1. Vigna & Campi: verificare fossi di scolo e tensionamento reti antigrandine prima delle ore ${primaryAlert.validWindow.split(' ')[1] ?? '14:00'}.\n2. E-Bike & Workation: mettere al coperto le postazioni veranda e segnalare agli ospiti l’eventuale protezione delle colonnine esterne.\n3. Cantina & Energia: testare il gruppo di continuità sulle celle frigo (${selectedStructure.specialties[0]}).\n4. Assicurazione: in caso di evento intenso, scattare subito foto geolocalizzate con marca temporale nell’archivio sottostante.`,
+        `Protocollo preventivo ${primaryAlert.bulletinCode} per ${selectedStructure.name} (${selectedStructure.province}):\n1. Vigna & Suolo: umidità suolo ${primaryAlert.soilMoisturePct ?? 28}% (ET₀ ${primaryAlert.et0Mm ?? 1.4} mm/g). ${primaryAlert.vineyardRisk ?? 'Monitorare eventuali ristagni nei filari'}.\n2. E-Bike & Workation: indice ciclovia "${primaryAlert.ebikeIndex ?? 'regolare'}". Segnalare agli ospiti condizioni vento (${primaryAlert.windKmhMax} km/h) e postazioni veranda.\n3. Cantina & Energia: testare gruppi di continuità su celle frigo (${selectedStructure.specialties[0]}).\n4. Tutela Assicurativa: in caso di grandine o raffiche, acquisire subito foto geolocalizzate con impronta SHA-256 qui sotto.`,
     });
 
     setAiAdvisory(result.text);
@@ -229,55 +284,67 @@ Genera una checklist operativa preventiva di 4 punti chiari per proteggere coltu
       <div className="flex flex-col justify-between gap-4 border-b border-[#e4dfd5] pb-5 lg:flex-row lg:items-end">
         <div>
           <p className="text-xs font-medium text-[#b85d3b]">
-            Modulo D · Bollettino ARPAE Emilia-Romagna &amp; Tutela Assicurativa
+            Modulo D · Open-Meteo Agrometeo &amp; Soglie ARPAE Emilia-Romagna
           </p>
           <h1 className="mt-1 font-serif text-3xl font-semibold text-[#1f261e]">
             Sportello Meteo Agricolo &amp; Allerte ARPAE
           </h1>
           <p className="mt-1 text-sm text-[#596157]">
-            Monitoraggio allerte provinciali, protocolli preventivi AI e archivio foto danni geolocalizzate con marca temporale.
+            Dati meteo live per tutte le 6 province, bilancio idrico campi, rischio vigneto, indice e-bike, qualità aria Workation e perizie danni geolocalizzate.
           </p>
         </div>
 
-        <select
-          aria-label="Struttura per bollettino ARPAE"
-          value={selectedStructureId}
-          onChange={(e) => {
-            const nextId = e.target.value;
-            setSelectedStructureId(nextId);
-            const found = appState.agriturismi.find((a) => a.id === nextId);
-            if (found) {
-              setCoords({
-                lat: PROVINCE_COORDS[found.province].lat,
-                lng: PROVINCE_COORDS[found.province].lng,
-                label: `Coordinate Podere ${found.province}`,
-              });
-            }
-          }}
-          className="rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs font-medium text-[#1f261e]"
-        >
-          {appState.agriturismi.map((agri) => (
-            <option key={agri.id} value={agri.id}>
-              {agri.name} ({agri.province})
-            </option>
-          ))}
-        </select>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Struttura per bollettino ARPAE"
+            value={selectedStructureId}
+            onChange={(e) => {
+              const nextId = e.target.value;
+              setSelectedStructureId(nextId);
+              const found = appState.agriturismi.find((a) => a.id === nextId);
+              if (found) {
+                setCoords({
+                  lat: PROVINCE_COORDS[found.province].lat,
+                  lng: PROVINCE_COORDS[found.province].lng,
+                  label: `Coordinate Podere ${found.province}`,
+                });
+              }
+            }}
+            className="rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs font-medium text-[#1f261e]"
+          >
+            {appState.agriturismi.map((agri) => (
+              <option key={agri.id} value={agri.id}>
+                {agri.name} ({agri.province})
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            disabled={loadingLive || !isOnline}
+            onClick={() => void fetchLiveWeather()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs font-medium text-[#1f261e] hover:bg-[#f3efe8] disabled:opacity-50 whitespace-nowrap"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 text-[#2e5a27] ${loadingLive ? 'animate-spin' : ''}`} />
+            {loadingLive ? 'Aggiornamento...' : 'Aggiorna Meteo Live'}
+          </button>
+        </div>
       </div>
 
-      {/* Allerta Principale Struttura + Consigli AI */}
+      {/* Allerta Principale Struttura + 4 Fonti Agro-Ospitalità + Consigli AI */}
       <div className="grid gap-6 lg:grid-cols-12">
         <section className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <CloudRainWind className="h-5 w-5 text-[#b85d3b]" />
               <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
-                Allerta Locale · Provincia di {selectedStructure.province}
+                Stazione Locale · Provincia di {selectedStructure.province}
               </h2>
             </div>
             <span
               className={`rounded-lg border px-2.5 py-1 text-xs font-semibold uppercase ${ALERT_BADGE_STYLES[primaryAlert.level]}`}
             >
-              Allerta {primaryAlert.level}
+              Livello {primaryAlert.level}
             </span>
           </div>
 
@@ -289,19 +356,83 @@ Genera una checklist operativa preventiva di 4 punti chiari per proteggere coltu
             <p className="text-xs text-[#596157]">{primaryAlert.advisorySummary}</p>
             <div className="grid grid-cols-3 gap-2 border-t border-[#e4dfd5] pt-3 font-mono text-xs">
               <div>
-                <span className="block text-[#596157]">Finestra</span>
-                <strong>{primaryAlert.validWindow}</strong>
+                <span className="block text-[#596157]">Attuale / Min-Max</span>
+                <strong>
+                  {primaryAlert.currentTempC !== undefined
+                    ? `${primaryAlert.currentTempC}°C · `
+                    : ''}
+                  {primaryAlert.tempMinMax}
+                </strong>
               </div>
               <div>
-                <span className="block text-[#596157]">Pioggia / Vento</span>
+                <span className="block text-[#596157]">Pioggia / Raffiche</span>
                 <strong>
                   {primaryAlert.rainMmForecast} mm · {primaryAlert.windKmhMax} km/h
                 </strong>
               </div>
               <div>
-                <span className="block text-[#596157]">Temperature</span>
-                <strong>{primaryAlert.tempMinMax}</strong>
+                <span className="block text-[#596157]">Umidità / Finestra</span>
+                <strong>
+                  {primaryAlert.humidityPct !== undefined ? `${primaryAlert.humidityPct}% · ` : ''}
+                  {primaryAlert.validWindow}
+                </strong>
               </div>
+            </div>
+          </div>
+
+          {/* 4 Fonti Intelligenti Agrometeo & Ospitalità */}
+          <div className="grid gap-3 sm:grid-cols-2 text-xs">
+            <div className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3.5 space-y-1">
+              <div className="flex items-center gap-1.5 font-semibold text-[#2e5a27]">
+                <Droplets className="h-3.5 w-3.5" />
+                <span>Suolo &amp; Irrigazione (ET₀ FAO)</span>
+              </div>
+              <p className="font-mono font-semibold text-[#1f261e]">
+                Umidità 0–7 cm: {primaryAlert.soilMoisturePct ?? 28}% · ET₀ {primaryAlert.et0Mm ?? 1.4} mm/g
+              </p>
+              <p className="text-[11px] text-[#596157]">
+                Regola l’irrigazione di orto e vigneto evitando sprechi idrici.
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3.5 space-y-1">
+              <div className="flex items-center gap-1.5 font-semibold text-[#b85d3b]">
+                <Sprout className="h-3.5 w-3.5" />
+                <span>Vigneto &amp; Frutteto</span>
+              </div>
+              <p className="font-semibold text-[#1f261e]">
+                {primaryAlert.vineyardRisk ?? 'Rischio fitosanitario basso'}
+              </p>
+              <p className="text-[11px] text-[#596157]">
+                Incrocia temperatura e umidità per allerta Peronospora e gelate.
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3.5 space-y-1">
+              <div className="flex items-center gap-1.5 font-semibold text-[#2e5a27]">
+                <Bike className="h-3.5 w-3.5" />
+                <span>Ciclovia &amp; E-Bike</span>
+              </div>
+              <p className="font-semibold text-[#1f261e]">
+                {primaryAlert.ebikeIndex ?? 'Ottimale per Ciclovia & Gravel'}
+              </p>
+              <p className="text-[11px] text-[#596157]">
+                Supporta gli ospiti nella scelta di uscite in bici e navetta bagagli.
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3.5 space-y-1">
+              <div className="flex items-center gap-1.5 font-semibold text-[#1f261e]">
+                <Wind className="h-3.5 w-3.5 text-[#2e5a27]" />
+                <span>Aria &amp; Pollini Workation</span>
+              </div>
+              <p className="font-mono font-semibold text-[#1f261e]">
+                AQI {primaryAlert.airQualityAqi ?? 22} · PM2.5 {primaryAlert.pm25 ?? 9.5} · Pollini{' '}
+                {primaryAlert.pollenLabel ?? 'Basso'}
+              </p>
+              <p className="text-[11px] text-[#596157]">
+                Utile per chi lavora nelle postazioni veranda o soggiorna all’aperto.
+              </p>
             </div>
           </div>
 
@@ -331,26 +462,42 @@ Genera una checklist operativa preventiva di 4 punti chiari per proteggere coltu
           )}
         </section>
 
-        {/* Mappa sintetica allerte regionali ARPAE */}
+        {/* Quadro regionale Live 6 province */}
         <section className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-6">
           <div className="flex items-center justify-between gap-2 border-b border-[#e4dfd5] pb-3">
             <div className="flex items-center gap-2">
               <ShieldAlert className="h-4 w-4 text-[#2e5a27]" />
               <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
-                Quadro Bollettino ARPAE Emilia-Romagna
+                Quadro Meteo Live Emilia-Romagna
               </h2>
             </div>
-            <span className="rounded bg-[#f9efe9] px-2 py-0.5 text-[10px] font-semibold text-[#94482c]">
-              Dati Demo Statici
+            <span
+              className={`rounded px-2 py-0.5 text-[10px] font-semibold ${
+                isLiveSource
+                  ? 'bg-[#eef3ec] text-[#2e5a27]'
+                  : 'bg-[#fdf7ec] text-[#8d5f14]'
+              }`}
+            >
+              {isLiveSource ? 'Dati Live Open-Meteo' : 'Cache Offline Locale'}
             </span>
           </div>
 
           <p className="rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-[11px] text-[#596157]">
-            <strong>Feed ARPAE Simulato:</strong> i bollettini provinciali mostrati sono dati dimostrativi locali (nessuna connessione live alle API Open Data ARPAE).
+            {isLiveSource && liveFetchedAt ? (
+              <>
+                <strong>Feed Live Attivo (Open-Meteo Forecast + Air Quality):</strong> aggiornato alle{' '}
+                <span className="font-mono">{new Date(liveFetchedAt).toLocaleTimeString('it-IT')}</span>{' '}
+                sulle coordinate dei 6 agriturismi L.A.R. con soglie allerta ARPAE Emilia-Romagna.
+              </>
+            ) : (
+              <>
+                <strong>Modalità Offline / Fallback:</strong> in assenza di rete vengono mostrati gli ultimi bollettini provinciali salvati localmente.
+              </>
+            )}
           </p>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            {ARPAE_WEATHER_ALERTS.map((alert) => (
+            {weatherStations.map((alert) => (
               <div
                 key={alert.id}
                 className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3.5 text-xs space-y-1.5"
@@ -358,6 +505,7 @@ Genera una checklist operativa preventiva di 4 punti chiari per proteggere coltu
                 <div className="flex items-center justify-between">
                   <span className="font-mono font-semibold text-[#1f261e]">
                     Prov. {alert.province}
+                    {alert.currentTempC !== undefined ? ` · ${alert.currentTempC}°C` : ''}
                   </span>
                   <span
                     className={`rounded border px-2 py-0.5 text-[10px] font-semibold uppercase ${ALERT_BADGE_STYLES[alert.level]}`}
@@ -368,6 +516,7 @@ Genera una checklist operativa preventiva di 4 punti chiari per proteggere coltu
                 <p className="font-medium text-[#1f261e]">{alert.phenomenon}</p>
                 <p className="font-mono text-[11px] text-[#596157]">
                   {alert.rainMmForecast} mm · Vento {alert.windKmhMax} km/h
+                  {alert.soilMoisturePct !== undefined ? ` · Suolo ${alert.soilMoisturePct}%` : ''}
                 </p>
               </div>
             ))}

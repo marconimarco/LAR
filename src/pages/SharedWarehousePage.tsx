@@ -44,6 +44,18 @@ export const SharedWarehousePage: React.FC = () => {
 
   const baseStructure =
     appState.agriturismi.find((a) => a.id === baseStructureId) ?? appState.agriturismi[0];
+  const isReadOnlyStaff = activeProfile.role === 'staff';
+
+  const summaryStats = useMemo(() => {
+    const openSurplus = appState.surplusListings.filter(
+      (i) => i.listingType === 'eccedenza' && i.status === 'aperto'
+    ).length;
+    const openUrgencies = appState.surplusListings.filter(
+      (i) => i.listingType === 'urgenza' && i.status === 'aperto'
+    ).length;
+    const activeOrDone = appState.surplusListings.filter((i) => i.status !== 'aperto').length;
+    return { openSurplus, openUrgencies, activeOrDone };
+  }, [appState.surplusListings]);
 
   const enrichedListings = useMemo(() => {
     const baseCoord = getStructureCoords(baseStructure);
@@ -68,7 +80,7 @@ export const SharedWarehousePage: React.FC = () => {
 
   const handlePublish = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!productName.trim()) return;
+    if (isReadOnlyStaff || !productName.trim()) return;
 
     const created = addSurplusListing({
       listingType,
@@ -120,13 +132,41 @@ export const SharedWarehousePage: React.FC = () => {
 
           <Link
             to="/percorsi-quantum"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#2e5a27] px-3.5 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c]"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#2e5a27] px-3.5 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] whitespace-nowrap"
           >
             <Route className="h-3.5 w-3.5" />
-            <span>Ottimizza Ritiri QUBO</span>
+            <span>Pianifica Giro Ritiri</span>
           </Link>
         </div>
       </div>
+
+      {isReadOnlyStaff && (
+        <div className="space-y-4">
+          <div className="rounded-xl border border-[#2e5a27]/25 bg-[#eef3ec] px-4 py-3 text-xs text-[#1f261e]">
+            <strong>Panoramica Scambi Rete (Sola Lettura Staff L.A.R.):</strong> puoi monitorare tutte le eccedenze, le urgenze e i ritiri concordati tra i proprietari degli agriturismi. La pubblicazione e la conferma degli scambi sono riservate ai titolari.
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="rounded-2xl border border-[#e4dfd5] bg-white p-5">
+              <p className="text-xs text-[#596157]">Eccedenze aperte in rete</p>
+              <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#2e5a27]">
+                {summaryStats.openSurplus}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-[#e4dfd5] bg-white p-5">
+              <p className="text-xs text-[#596157]">Urgenze segnalate dai soci</p>
+              <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#b85d3b]">
+                {summaryStats.openUrgencies}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-[#e4dfd5] bg-white p-5">
+              <p className="text-xs text-[#596157]">Scambi prenotati o conclusi</p>
+              <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#1f261e]">
+                {summaryStats.activeOrDone}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Filtri Bacheca */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e4dfd5] bg-white p-4">
@@ -181,144 +221,146 @@ export const SharedWarehousePage: React.FC = () => {
       </div>
 
       <div className="grid gap-8 lg:grid-cols-12">
-        {/* Form Pubblica Eccedenza / Urgenza */}
-        <form
-          onSubmit={handlePublish}
-          className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-5"
-        >
-          <div className="flex items-center gap-2 border-b border-[#e4dfd5] pb-3">
-            <PlusCircle className="h-4 w-4 text-[#2e5a27]" />
-            <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
-              Pubblica Eccedenza o Urgenza
-            </h2>
-          </div>
-
-          {feedback && (
-            <div className="flex items-start gap-2 rounded-xl border border-[#2e5a27]/30 bg-[#eef3ec] p-3 text-xs text-[#2e5a27]">
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{feedback}</span>
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setListingType('eccedenza')}
-              className={`rounded-lg border py-2 text-xs font-medium ${
-                listingType === 'eccedenza'
-                  ? 'border-[#2e5a27] bg-[#eef3ec] text-[#2e5a27]'
-                  : 'border-[#e4dfd5] bg-[#faf8f5] text-[#596157]'
-              }`}
-            >
-              Offro Eccedenza
-            </button>
-            <button
-              type="button"
-              onClick={() => setListingType('urgenza')}
-              className={`rounded-lg border py-2 text-xs font-medium ${
-                listingType === 'urgenza'
-                  ? 'border-[#b85d3b] bg-[#f9efe9] text-[#b85d3b]'
-                  : 'border-[#e4dfd5] bg-[#faf8f5] text-[#596157]'
-              }`}
-            >
-              Segnalo Urgenza
-            </button>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-[#1f261e]">Prodotto / Materia prima</label>
-            <input
-              type="text"
-              required
-              placeholder="Es. Radicchio tardivo o Zucca violina di raccolta"
-              value={productName}
-              onChange={(e) => setProductName(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div className="grid grid-cols-3 gap-2">
-            <div className="col-span-1">
-              <label className="block text-xs font-medium text-[#1f261e]">Quantità</label>
-              <input
-                type="number"
-                min={1}
-                required
-                value={quantity}
-                onChange={(e) => setQuantity(Number(e.target.value) || 0)}
-                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 font-mono text-sm"
-              />
-            </div>
-            <div className="col-span-1">
-              <label className="block text-xs font-medium text-[#1f261e]">Unità</label>
-              <input
-                type="text"
-                required
-                value={unit}
-                onChange={(e) => setUnit(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
-              />
-            </div>
-            <div className="col-span-1">
-              <label className="block text-xs font-medium text-[#1f261e]">Scadenza</label>
-              <input
-                type="date"
-                required
-                value={expiryDate}
-                onChange={(e) => setExpiryDate(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-2.5 py-2 text-xs"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-[#1f261e]">Categoria</label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value as SurplusCategory)}
-                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
-              >
-                <option value="Ortofrutta">Ortofrutta</option>
-                <option value="Latticini & Freschi">Latticini &amp; Freschi</option>
-                <option value="Farine & Dispensa">Farine &amp; Dispensa</option>
-                <option value="Cantina & Imballi">Cantina &amp; Imballi</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#1f261e]">Finestra ritiro</label>
-              <input
-                type="text"
-                required
-                value={pickupWindow}
-                onChange={(e) => setPickupWindow(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-[#1f261e]">Note operative / conservazione</label>
-            <textarea
-              rows={2}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Es. Conservato in cella +3 °C, imballo in cassette L.A.R. a rendere..."
-              className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] p-3 text-sm"
-            />
-          </div>
-
-          <button
-            type="submit"
-            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#2e5a27] px-4 py-2.5 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c]"
+        {/* Form Pubblica Eccedenza / Urgenza (nascosto allo Staff) */}
+        {!isReadOnlyStaff && (
+          <form
+            onSubmit={handlePublish}
+            className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-5"
           >
-            <ArrowRightLeft className="h-4 w-4" />
-            Pubblica in Bacheca Rete
-          </button>
-        </form>
+            <div className="flex items-center gap-2 border-b border-[#e4dfd5] pb-3">
+              <PlusCircle className="h-4 w-4 text-[#2e5a27]" />
+              <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
+                Pubblica Eccedenza o Urgenza
+              </h2>
+            </div>
+
+            {feedback && (
+              <div className="flex items-start gap-2 rounded-xl border border-[#2e5a27]/30 bg-[#eef3ec] p-3 text-xs text-[#2e5a27]">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{feedback}</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setListingType('eccedenza')}
+                className={`rounded-lg border py-2 text-xs font-medium ${
+                  listingType === 'eccedenza'
+                    ? 'border-[#2e5a27] bg-[#eef3ec] text-[#2e5a27]'
+                    : 'border-[#e4dfd5] bg-[#faf8f5] text-[#596157]'
+                }`}
+              >
+                Offro Eccedenza
+              </button>
+              <button
+                type="button"
+                onClick={() => setListingType('urgenza')}
+                className={`rounded-lg border py-2 text-xs font-medium ${
+                  listingType === 'urgenza'
+                    ? 'border-[#b85d3b] bg-[#f9efe9] text-[#b85d3b]'
+                    : 'border-[#e4dfd5] bg-[#faf8f5] text-[#596157]'
+                }`}
+              >
+                Segnalo Urgenza
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#1f261e]">Prodotto / Materia prima</label>
+              <input
+                type="text"
+                required
+                placeholder="Es. Radicchio tardivo o Zucca violina di raccolta"
+                value={productName}
+                onChange={(e) => setProductName(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div className="col-span-1">
+                <label className="block text-xs font-medium text-[#1f261e]">Quantità</label>
+                <input
+                  type="number"
+                  min={1}
+                  required
+                  value={quantity}
+                  onChange={(e) => setQuantity(Number(e.target.value) || 0)}
+                  className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 font-mono text-sm"
+                />
+              </div>
+              <div className="col-span-1">
+                <label className="block text-xs font-medium text-[#1f261e]">Unità</label>
+                <input
+                  type="text"
+                  required
+                  value={unit}
+                  onChange={(e) => setUnit(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="col-span-1">
+                <label className="block text-xs font-medium text-[#1f261e]">Scadenza</label>
+                <input
+                  type="date"
+                  required
+                  value={expiryDate}
+                  onChange={(e) => setExpiryDate(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-2.5 py-2 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[#1f261e]">Categoria</label>
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value as SurplusCategory)}
+                  className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+                >
+                  <option value="Ortofrutta">Ortofrutta</option>
+                  <option value="Latticini & Freschi">Latticini &amp; Freschi</option>
+                  <option value="Farine & Dispensa">Farine &amp; Dispensa</option>
+                  <option value="Cantina & Imballi">Cantina &amp; Imballi</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#1f261e]">Finestra ritiro</label>
+                <input
+                  type="text"
+                  required
+                  value={pickupWindow}
+                  onChange={(e) => setPickupWindow(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#1f261e]">Note operative / conservazione</label>
+              <textarea
+                rows={2}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Es. Conservato in cella +3 °C, imballo in cassette L.A.R. a rendere..."
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] p-3 text-sm"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#2e5a27] px-4 py-2.5 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c]"
+            >
+              <ArrowRightLeft className="h-4 w-4" />
+              Pubblica in Bacheca Rete
+            </button>
+          </form>
+        )}
 
         {/* Elenco Annunci */}
-        <section className="space-y-4 lg:col-span-7">
+        <section className={`space-y-4 ${isReadOnlyStaff ? 'lg:col-span-12' : 'lg:col-span-7'}`}>
           {enrichedListings.length === 0 ? (
             <div className="rounded-2xl border border-[#e4dfd5] bg-white p-8 text-center text-sm text-[#596157]">
               Nessuna eccedenza o urgenza trovata con i filtri selezionati.
@@ -387,33 +429,45 @@ export const SharedWarehousePage: React.FC = () => {
                   </div>
 
                   <div className="flex items-center gap-2">
-                    {item.status === 'aperto' && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateSurplusStatus(item.id, 'prenotato', baseStructure.name)
-                        }
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#2e5a27] px-3 py-1.5 font-medium text-[#faf8f5] hover:bg-[#22441c]"
-                      >
-                        <ArrowRightLeft className="h-3.5 w-3.5" />
-                        {item.listingType === 'urgenza' ? 'Fornisci partita' : 'Prenota ritiro'}
-                      </button>
-                    )}
-                    {item.status === 'prenotato' && (
-                      <button
-                        type="button"
-                        onClick={() => updateSurplusStatus(item.id, 'completato')}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#2e5a27] bg-[#eef3ec] px-3 py-1.5 font-medium text-[#2e5a27]"
-                      >
-                        <PackageCheck className="h-3.5 w-3.5" />
-                        Conferma scambio ({item.claimedByStructure})
-                      </button>
-                    )}
-                    {item.status === 'completato' && (
-                      <span className="inline-flex items-center gap-1 rounded bg-[#eef3ec] px-2.5 py-1 font-medium text-[#2e5a27]">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Scambio completato
+                    {isReadOnlyStaff ? (
+                      <span className="font-medium text-[#2e5a27]">
+                        {item.status === 'aperto'
+                          ? 'Disponibile tra proprietari'
+                          : item.status === 'prenotato'
+                            ? `Prenotato da ${item.claimedByStructure ?? 'altro socio'}`
+                            : 'Scambio completato'}
                       </span>
+                    ) : (
+                      <>
+                        {item.status === 'aperto' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateSurplusStatus(item.id, 'prenotato', baseStructure.name)
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#2e5a27] px-3 py-1.5 font-medium text-[#faf8f5] hover:bg-[#22441c] whitespace-nowrap"
+                          >
+                            <ArrowRightLeft className="h-3.5 w-3.5" />
+                            {item.listingType === 'urgenza' ? 'Fornisci partita' : 'Prenota ritiro'}
+                          </button>
+                        )}
+                        {item.status === 'prenotato' && (
+                          <button
+                            type="button"
+                            onClick={() => updateSurplusStatus(item.id, 'completato')}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#2e5a27] bg-[#eef3ec] px-3 py-1.5 font-medium text-[#2e5a27] whitespace-nowrap"
+                          >
+                            <PackageCheck className="h-3.5 w-3.5" />
+                            Conferma scambio ({item.claimedByStructure})
+                          </button>
+                        )}
+                        {item.status === 'completato' && (
+                          <span className="inline-flex items-center gap-1 rounded bg-[#eef3ec] px-2.5 py-1 font-medium text-[#2e5a27]">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Scambio completato
+                          </span>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>

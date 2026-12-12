@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Atom,
   Bike,
   Boxes,
   Building2,
@@ -21,6 +20,7 @@ import {
   PieChart,
   QrCode,
   Recycle,
+  Route,
   Scale,
   ShieldAlert,
   ShieldCheck,
@@ -60,7 +60,7 @@ const ROUTE_ICONS: Record<string, React.ReactNode> = {
   '/bandi-finanza': <Landmark className="h-4 w-4 shrink-0" />,
   '/meteo-arpae': <CloudRainWind className="h-4 w-4 shrink-0" />,
   '/magazzino-condiviso': <Boxes className="h-4 w-4 shrink-0" />,
-  '/percorsi-quantum': <Atom className="h-4 w-4 shrink-0" />,
+  '/percorsi-quantum': <Route className="h-4 w-4 shrink-0" />,
   '/attrezzature-manutenzioni': <Wrench className="h-4 w-4 shrink-0" />,
   '/nis2-supply-chain': <ShieldAlert className="h-4 w-4 shrink-0" />,
   '/crittografia-e2e': <Lock className="h-4 w-4 shrink-0" />,

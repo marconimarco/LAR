@@ -59,6 +59,12 @@ const RoleHomeRedirect: React.FC = () => {
   if (search.includes('qr=checkin')) {
     return <Navigate to={`/checkin-ospite${search}`} replace />;
   }
+  if (search.includes('cert=')) {
+    return <Navigate to={`/esperienze-ciclo${search}`} replace />;
+  }
+  if (search.includes('code=')) {
+    return <Navigate to={`/fidelity-gift${search}`} replace />;
+  }
   return <Navigate to={getDefaultRouteForRole(activeProfile.role)} replace />;
 };
 
@@ -128,7 +134,7 @@ const AppRoutes: React.FC = () => {
         <Route
           path="/checkin-istituzionale"
           element={
-            <RequireRole allowed={['admin', 'member', 'staff']}>
+            <RequireRole allowed={['admin', 'member']}>
               <InstitutionalCheckInPage />
             </RequireRole>
           }
@@ -136,7 +142,7 @@ const AppRoutes: React.FC = () => {
         <Route
           path="/turni-staff"
           element={
-            <RequireRole allowed={['admin', 'member', 'staff']}>
+            <RequireRole allowed={['admin', 'member']}>
               <StaffShiftsPage />
             </RequireRole>
           }
@@ -152,7 +158,7 @@ const AppRoutes: React.FC = () => {
         <Route
           path="/rete-associati"
           element={
-            <RequireRole allowed={['admin', 'member']}>
+            <RequireRole allowed={['admin', 'member', 'staff']}>
               <NetworkExchangesPage />
             </RequireRole>
           }
@@ -184,7 +190,7 @@ const AppRoutes: React.FC = () => {
         <Route
           path="/smart-energy"
           element={
-            <RequireRole allowed={['admin', 'member']}>
+            <RequireRole allowed={['admin', 'member', 'staff']}>
               <SmartEnergyPage />
             </RequireRole>
           }
@@ -192,7 +198,7 @@ const AppRoutes: React.FC = () => {
         <Route
           path="/bandi-finanza"
           element={
-            <RequireRole allowed={['admin', 'member']}>
+            <RequireRole allowed={['admin', 'member', 'staff']}>
               <GrantsMatchingPage />
             </RequireRole>
           }
@@ -240,7 +246,7 @@ const AppRoutes: React.FC = () => {
         <Route
           path="/crittografia-e2e"
           element={
-            <RequireRole allowed={['admin', 'member']}>
+            <RequireRole allowed={['admin', 'member', 'staff']}>
               <CryptoVaultPage />
             </RequireRole>
           }
@@ -248,7 +254,7 @@ const AppRoutes: React.FC = () => {
         <Route
           path="/secure-vault"
           element={
-            <RequireRole allowed={['admin', 'member']}>
+            <RequireRole allowed={['admin', 'member', 'staff']}>
               <SecureVaultChatPage />
             </RequireRole>
           }
@@ -272,7 +278,7 @@ const AppRoutes: React.FC = () => {
         <Route
           path="/checkin-ospite"
           element={
-            <RequireRole allowed={['admin', 'member', 'staff', 'guest']}>
+            <RequireRole allowed={['admin', 'member', 'guest']}>
               <SelfCheckInPage />
             </RequireRole>
           }
@@ -309,7 +315,14 @@ const AppRoutes: React.FC = () => {
             </RequireRole>
           }
         />
-        <Route path="/conformita-legale" element={<LegalCompliancePage />} />
+        <Route
+          path="/conformita-legale"
+          element={
+            <RequireRole allowed={['admin', 'member', 'staff']}>
+              <LegalCompliancePage />
+            </RequireRole>
+          }
+        />
         <Route path="*" element={<RoleHomeRedirect />} />
       </Route>
     </Routes>

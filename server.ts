@@ -6,6 +6,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
+import { runMigrationsAndSeed } from './src/server/migrate.ts';
 import { createApiRouter } from './src/server/routes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -34,8 +35,10 @@ function isApiKeyConfigured(key: string | undefined): key is string {
 async function startServer(): Promise<void> {
   const app = express();
   const httpServer = http.createServer(app);
-  const port = Number(process.env.PORT) || 3000;
   const isProd = process.env.NODE_ENV === 'production';
+  const port = isProd
+    ? Number(process.env.PORT) || 3000
+    : Number(process.env.DEFAULT_APP_PORT) || 3000;
 
   app.use(express.json({ limit: '4mb' }));
 
@@ -158,6 +161,19 @@ async function startServer(): Promise<void> {
         res.status(404).send('Applicazione non compilata.');
       }
     });
+  }
+
+  try {
+    const migration = await runMigrationsAndSeed();
+    if (migration.migrated) {
+      console.log(
+        `PostgreSQL connesso e pronto (${migration.tables.length} tabelle attive, ${migration.seededStructures} strutture inizializzate).`
+      );
+    } else if (migration.error) {
+      console.log(`Modalità fallback locale attiva: ${migration.error}`);
+    }
+  } catch (err) {
+    console.warn('Avvio senza connessione PostgreSQL attiva (fallback locale attivo):', err);
   }
 
   httpServer.listen(port, '0.0.0.0', () => {

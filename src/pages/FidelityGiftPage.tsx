@@ -1,56 +1,102 @@
-import React, { useState } from 'react';
-import { Award, CheckCircle2, Gift } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Award, CheckCircle2, Gift, Info } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { QRCodeBlock } from '../components/ui/QRCodeBlock';
 import { useLar } from '../context/LarContext';
 import type { GiftCard } from '../types/lar';
+import { withBasePath } from '../utils/assetUrl';
+
+function extractGiftCode(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      const parsed = new URL(trimmed);
+      const codeParam = parsed.searchParams.get('code');
+      if (codeParam) return codeParam.trim().toUpperCase();
+    }
+  } catch {
+    // Non è un URL completo
+  }
+  const upper = trimmed.toUpperCase();
+  if (upper.startsWith('LAR-GIFT:')) {
+    return (upper.split(':')[1] ?? upper).trim();
+  }
+  return upper;
+}
 
 export const FidelityGiftPage: React.FC = () => {
-  const { appState, issueGiftCard, redeemGiftCardToFidelity } = useLar();
+  const [searchParams] = useSearchParams();
+  const { activeProfile, appState, issueGiftCard, redeemGiftCardToFidelity } = useLar();
+  const canIssueGiftCard = activeProfile.role === 'admin' || activeProfile.role === 'member';
 
   const [amountEur, setAmountEur] = useState(100);
   const [recipientName, setRecipientName] = useState('');
-  const [senderName, setSenderName] = useState('Chiara Lombardi');
+  const [senderName, setSenderName] = useState(activeProfile.fullName);
   const [message, setMessage] = useState('Buon soggiorno autentico nella rete L.A.R.!');
   const [giftFeedback, setGiftFeedback] = useState<string | null>(null);
   const [lastIssuedGiftCard, setLastIssuedGiftCard] = useState<GiftCard | null>(null);
 
-  const [redeemCode, setRedeemCode] = useState('LAR-ER-2026-8420');
+  const [redeemCode, setRedeemCode] = useState<string>(() => searchParams.get('code') ?? '');
   const [redeemStatus, setRedeemStatus] = useState<{ ok: boolean; message: string } | null>(
     null
   );
 
+  useEffect(() => {
+    const paramCode = searchParams.get('code');
+    if (paramCode) {
+      setRedeemCode(paramCode.trim().toUpperCase());
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    setSenderName(activeProfile.fullName);
+  }, [activeProfile.fullName]);
+
   const handleIssueGiftCard = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!recipientName.trim()) return;
+    if (!canIssueGiftCard || !recipientName.trim()) return;
     const issued = issueGiftCard({
       amountEur,
       recipientName: recipientName.trim(),
-      senderName: senderName.trim() || 'Ospite L.A.R.',
+      senderName: senderName.trim() || activeProfile.fullName,
       message: message.trim(),
     });
     setRecipientName('');
-    setRedeemCode(issued.code);
     setLastIssuedGiftCard(issued);
-    setGiftFeedback(`Gift Card ${issued.code} da € ${issued.amountEur} emessa per ${issued.recipientName}.`);
+    setGiftFeedback(
+      `Gift Card ${issued.code} da € ${issued.amountEur} emessa per ${issued.recipientName}. Consegna il QR o il codice all’ospite.`
+    );
   };
 
   const handleRedeem = (event: React.FormEvent) => {
     event.preventDefault();
-    const res = redeemGiftCardToFidelity(redeemCode);
+    const extracted = extractGiftCode(redeemCode);
+    if (!extracted) {
+      setRedeemStatus({
+        ok: false,
+        message: 'Inserisci un codice Gift Card valido prima di convertire il saldo.',
+      });
+      return;
+    }
+    const res = redeemGiftCardToFidelity(extracted);
     setRedeemStatus(res);
+    if (res.ok) {
+      setRedeemCode('');
+    }
   };
 
   return (
     <div className="space-y-8">
       <div className="border-b border-[#e4dfd5] pb-5">
         <p className="text-xs font-medium text-[#b85d3b]">
-          Vantaggi Circolari · Utilizzabili in tutte le 6 strutture dell’Emilia-Romagna
+          Vantaggi Circolari · Utilizzabili in tutte le strutture L.A.R. dell’Emilia-Romagna
         </p>
         <h1 className="mt-1 font-serif text-3xl font-semibold text-[#1f261e]">
           Passaporto Fidelity L.A.R. &amp; Gift Card
         </h1>
         <p className="mt-1 text-sm text-[#596157]">
-          Accumula il 5% di cashback su prenotazioni dirette, acquisti al tavolo e adozioni rurali, oppure regala un buono spesa spendibile in tutta la rete.
+          Accumula il 5% di cashback su prenotazioni dirette, acquisti in Bottega e adozioni rurali, oppure riscatta una Gift Card emessa dall’agriturismo o dal Consorzio.
         </p>
       </div>
 
@@ -76,13 +122,14 @@ export const FidelityGiftPage: React.FC = () => {
               type="text"
               value={redeemCode}
               onChange={(e) => setRedeemCode(e.target.value)}
-              placeholder="Codice Gift Card (es. LAR-ER-2026-8420)"
+              placeholder="Inserisci il codice Gift Card ricevuto"
               aria-label="Codice Gift Card da riscattare"
               className="flex-1 rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 font-mono text-xs uppercase"
             />
             <button
               type="submit"
-              className="rounded-lg bg-[#2e5a27] px-4 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] whitespace-nowrap"
+              disabled={!redeemCode.trim()}
+              className="rounded-lg bg-[#2e5a27] px-4 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] disabled:opacity-50 whitespace-nowrap"
             >
               Converti Gift Card in saldo
             </button>
@@ -104,7 +151,7 @@ export const FidelityGiftPage: React.FC = () => {
             QR Tessera Personale Fidelity
           </p>
           <QRCodeBlock
-            value={`LAR-FIDELITY:${appState.fidelity.passportCode}`}
+            value={`${window.location.origin}${withBasePath('fidelity-gift')}`}
             size={160}
             label={appState.fidelity.passportCode}
             downloadFileName={`lar-fidelity-${appState.fidelity.passportCode}.png`}
@@ -113,97 +160,116 @@ export const FidelityGiftPage: React.FC = () => {
       </section>
 
       <div className="grid gap-8 lg:grid-cols-12">
-        {/* Emissione Gift Card */}
-        <form
-          onSubmit={handleIssueGiftCard}
-          className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-5"
-        >
-          <div className="flex items-center gap-2 border-b border-[#e4dfd5] pb-3">
-            <Gift className="h-4 w-4 text-[#b85d3b]" />
-            <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
-              Emetti una Gift Card L.A.R.
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-4 gap-2">
-            {[50, 100, 150, 250].map((val) => (
-              <button
-                key={val}
-                type="button"
-                onClick={() => setAmountEur(val)}
-                className={`rounded-lg border py-2 font-mono text-xs font-semibold tabular-nums ${
-                  amountEur === val
-                    ? 'border-[#2e5a27] bg-[#eef3ec] text-[#2e5a27]'
-                    : 'border-[#e4dfd5] bg-[#faf8f5] text-[#596157]'
-                }`}
-              >
-                € {val}
-              </button>
-            ))}
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-[#1f261e]">Destinatario</label>
-            <input
-              required
-              type="text"
-              value={recipientName}
-              onChange={(e) => setRecipientName(e.target.value)}
-              placeholder="Nome di chi riceve il regalo"
-              className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-[#1f261e]">Mittente</label>
-            <input
-              required
-              type="text"
-              value={senderName}
-              onChange={(e) => setSenderName(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-[#1f261e]">Dedica personale</label>
-            <textarea
-              rows={2}
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
-            />
-          </div>
-
-          {giftFeedback && (
-            <div className="flex items-start gap-2 rounded-lg bg-[#eef3ec] p-3 text-xs text-[#2e5a27]">
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{giftFeedback}</span>
+        {/* Emissione Gift Card (riservata ad Admin e Titolare Agriturismo) */}
+        {canIssueGiftCard ? (
+          <form
+            onSubmit={handleIssueGiftCard}
+            className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-5"
+          >
+            <div className="flex items-center gap-2 border-b border-[#e4dfd5] pb-3">
+              <Gift className="h-4 w-4 text-[#b85d3b]" />
+              <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
+                Emetti una Gift Card L.A.R. (Titolare / Admin)
+              </h2>
             </div>
-          )}
 
-          {lastIssuedGiftCard && (
-            <div className="flex flex-col items-center gap-2 rounded-xl border border-[#2e5a27]/30 bg-[#faf8f5] p-4 text-center">
-              <p className="text-xs font-semibold text-[#2e5a27]">
-                QR Code Univoco Nuova Gift Card (€ {lastIssuedGiftCard.amountEur})
-              </p>
-              <QRCodeBlock
-                key={lastIssuedGiftCard.id}
-                value={`LAR-GIFT:${lastIssuedGiftCard.code}:EUR-${lastIssuedGiftCard.amountEur}`}
-                size={160}
-                label={lastIssuedGiftCard.code}
-                downloadFileName={`gift-card-${lastIssuedGiftCard.code}.png`}
+            <div className="grid grid-cols-4 gap-2">
+              {[50, 100, 150, 250].map((val) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setAmountEur(val)}
+                  className={`rounded-lg border py-2 font-mono text-xs font-semibold tabular-nums ${
+                    amountEur === val
+                      ? 'border-[#2e5a27] bg-[#eef3ec] text-[#2e5a27]'
+                      : 'border-[#e4dfd5] bg-[#faf8f5] text-[#596157]'
+                  }`}
+                >
+                  € {val}
+                </button>
+              ))}
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#1f261e]">Destinatario</label>
+              <input
+                required
+                type="text"
+                value={recipientName}
+                onChange={(e) => setRecipientName(e.target.value)}
+                placeholder="Nome di chi riceve il regalo"
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
               />
             </div>
-          )}
 
-          <button
-            type="submit"
-            className="w-full rounded-lg bg-[#b85d3b] px-4 py-2.5 text-xs font-medium text-[#faf8f5] hover:bg-[#94482c]"
-          >
-            Crea Gift Card (€ {amountEur})
-          </button>
-        </form>
+            <div>
+              <label className="block text-xs font-medium text-[#1f261e]">Mittente / Struttura</label>
+              <input
+                required
+                type="text"
+                value={senderName}
+                onChange={(e) => setSenderName(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#1f261e]">Dedica personale</label>
+              <textarea
+                rows={2}
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+              />
+            </div>
+
+            {giftFeedback && (
+              <div className="flex items-start gap-2 rounded-lg bg-[#eef3ec] p-3 text-xs text-[#2e5a27]">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{giftFeedback}</span>
+              </div>
+            )}
+
+            {lastIssuedGiftCard && (
+              <div className="flex flex-col items-center gap-2 rounded-xl border border-[#2e5a27]/30 bg-[#faf8f5] p-4 text-center">
+                <p className="text-xs font-semibold text-[#2e5a27]">
+                  QR Code Univoco Nuova Gift Card (€ {lastIssuedGiftCard.amountEur})
+                </p>
+                <QRCodeBlock
+                  key={lastIssuedGiftCard.id}
+                  value={`${window.location.origin}${withBasePath(
+                    `fidelity-gift?code=${encodeURIComponent(lastIssuedGiftCard.code)}`
+                  )}`}
+                  size={160}
+                  label={lastIssuedGiftCard.code}
+                  downloadFileName={`gift-card-${lastIssuedGiftCard.code}.png`}
+                />
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="w-full rounded-lg bg-[#b85d3b] px-4 py-2.5 text-xs font-medium text-[#faf8f5] hover:bg-[#94482c]"
+            >
+              Emetti Gift Card (€ {amountEur})
+            </button>
+          </form>
+        ) : (
+          <div className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-5">
+            <div className="flex items-center gap-2 border-b border-[#e4dfd5] pb-3">
+              <Info className="h-4 w-4 text-[#2e5a27]" />
+              <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
+                Come funzionano le Gift Card L.A.R.
+              </h2>
+            </div>
+            <p className="text-xs leading-relaxed text-[#596157]">
+              Le Gift Card vengono emesse esclusivamente dai titolari degli agriturismi associati o dalla sede consortile L.A.R. al momento dell’acquisto.
+            </p>
+            <p className="text-xs leading-relaxed text-[#596157]">
+              Se hai ricevuto una Gift Card cartacea o digitale via QR Code, inserisci il codice nella casella in alto per convertire il credito sul tuo Passaporto Fidelity e utilizzarlo in tutta la rete.
+            </p>
+          </div>
+        )}
 
         {/* Movimenti Fidelity & Gift Cards Attive */}
         <div className="space-y-6 lg:col-span-7">
@@ -268,7 +334,10 @@ export const FidelityGiftPage: React.FC = () => {
                   </div>
                   <div className="shrink-0 self-center sm:self-auto">
                     <QRCodeBlock
-                      value={`LAR-GIFT:${gc.code}:EUR-${gc.amountEur}`}
+                      key={gc.id}
+                      value={`${window.location.origin}${withBasePath(
+                        `fidelity-gift?code=${encodeURIComponent(gc.code)}`
+                      )}`}
                       size={120}
                       label={gc.code}
                       downloadFileName={`gift-card-${gc.code}.png`}
