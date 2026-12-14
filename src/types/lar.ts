@@ -36,7 +36,8 @@ export interface WorkationSpecs {
 export interface Agriturismo {
   id: string;
   name: string;
-  province: EmiliaProvince;
+  region?: string;
+  province: string;
   municipality: string;
   ownerName: string;
   roomsTotal: number;
@@ -72,6 +73,7 @@ export interface BookingRequest {
   agriturismoName: string;
   guestName: string;
   guestEmail: string;
+  guestPhone?: string;
   checkIn: string;
   checkOut: string;
   guestsCount: number;
@@ -101,6 +103,8 @@ export interface FieldLogEntry {
   title: string;
   quantityLabel: string;
   notes: string;
+  scheduledDate?: string;
+  completed?: boolean;
   timestamp: string;
   synced: boolean;
 }
@@ -207,6 +211,18 @@ export interface TableProductOrder {
 
 export type AdoptionKind = 'Filare' | 'Alveare' | 'Albero';
 
+export interface AdoptableProject {
+  id: string;
+  kind: AdoptionKind;
+  agriturismoId: string;
+  agriturismoName: string;
+  title: string;
+  annualContributionEur: number;
+  rewardIncluded: string;
+  availableUnits: number;
+  description: string;
+}
+
 export interface UserAdoption {
   id: string;
   certificateCode: string;
@@ -304,6 +320,7 @@ export interface InstitutionalGuestRecord {
   gender: 'M' | 'F';
   birthDate: string;
   birthPlace: string;
+  residence?: string;
   citizenship: string;
   documentType: 'IDENT' | 'PASSP' | 'PATEN';
   documentNumber: string;
@@ -344,6 +361,12 @@ export interface AcademyQuizQuestion {
   explanation: string;
 }
 
+export interface AcademyManualSection {
+  heading: string;
+  roleFocus: string;
+  content: string;
+}
+
 export interface AcademyCourse {
   id: string;
   topic: AcademyTopic;
@@ -351,6 +374,7 @@ export interface AcademyCourse {
   durationMinutes: number;
   summary: string;
   keyPoints: string[];
+  manualSections?: AcademyManualSection[];
   fallbackQuiz: AcademyQuizQuestion[];
 }
 
@@ -490,6 +514,8 @@ export interface GrantOpportunity {
   deadlineLabel: string;
   eligibleProvinces: EmiliaProvince[];
   summary: string;
+  published?: boolean;
+  staffNote?: string;
 }
 
 export interface GrantMatchResult {
@@ -562,7 +588,7 @@ export interface SurplusUrgencyListing {
   listingType: SurplusListingType;
   agriturismoId: string;
   agriturismoName: string;
-  province: EmiliaProvince;
+  province: string;
   productName: string;
   category: SurplusCategory;
   quantity: number;
@@ -608,7 +634,7 @@ export interface SharedEquipmentItem {
   id: string;
   ownerAgriturismoId: string;
   ownerAgriturismoName: string;
-  province: EmiliaProvince;
+  province: string;
   name: string;
   category: string;
   specs: string;
@@ -788,6 +814,9 @@ export interface LarAppState {
   aiDecisionAudits: AiDecisionAuditRecord[];
   copilotDocs: CopilotKnowledgeDoc[];
   legalSections: LegalComplianceSection[];
+  grants: GrantOpportunity[];
+  adoptableProjects: AdoptableProject[];
+  farmEvents: FarmEvent[];
   legalLastCheckedAt?: string;
   nis2LastRuleCheckAt?: string;
   nis2RuleCheckSummary?: string;

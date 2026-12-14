@@ -14,6 +14,12 @@ export function loadAppState(): LarAppState {
       return INITIAL_APP_STATE;
     }
     const parsed = JSON.parse(raw) as Partial<LarAppState>;
+    const cachedNis2 = parsed.nis2Checklist ?? INITIAL_APP_STATE.nis2Checklist;
+    const cachedNis2Ids = new Set(cachedNis2.map((item) => item.id));
+    const mergedNis2 = [
+      ...cachedNis2,
+      ...INITIAL_APP_STATE.nis2Checklist.filter((seedItem) => !cachedNis2Ids.has(seedItem.id)),
+    ];
     return {
       agriturismi: parsed.agriturismi ?? INITIAL_APP_STATE.agriturismi,
       bookings: parsed.bookings ?? INITIAL_APP_STATE.bookings,
@@ -42,7 +48,7 @@ export function loadAppState(): LarAppState {
       quantumRoutes: parsed.quantumRoutes ?? [],
       maintenanceItems: parsed.maintenanceItems ?? INITIAL_APP_STATE.maintenanceItems,
       equipmentBookings: parsed.equipmentBookings ?? INITIAL_APP_STATE.equipmentBookings,
-      nis2Checklist: parsed.nis2Checklist ?? INITIAL_APP_STATE.nis2Checklist,
+      nis2Checklist: mergedNis2,
       ictSuppliers: parsed.ictSuppliers ?? INITIAL_APP_STATE.ictSuppliers,
       nis2Incidents: parsed.nis2Incidents ?? INITIAL_APP_STATE.nis2Incidents,
       encryptedDocs: parsed.encryptedDocs ?? [],
@@ -51,6 +57,9 @@ export function loadAppState(): LarAppState {
       aiDecisionAudits: parsed.aiDecisionAudits ?? [],
       copilotDocs: parsed.copilotDocs ?? INITIAL_APP_STATE.copilotDocs,
       legalSections: parsed.legalSections ?? INITIAL_APP_STATE.legalSections,
+      grants: parsed.grants ?? INITIAL_APP_STATE.grants,
+      adoptableProjects: parsed.adoptableProjects ?? INITIAL_APP_STATE.adoptableProjects,
+      farmEvents: parsed.farmEvents ?? INITIAL_APP_STATE.farmEvents,
       legalLastCheckedAt: parsed.legalLastCheckedAt ?? INITIAL_APP_STATE.legalLastCheckedAt,
       nis2LastRuleCheckAt: parsed.nis2LastRuleCheckAt ?? INITIAL_APP_STATE.nis2LastRuleCheckAt,
       nis2RuleCheckSummary: parsed.nis2RuleCheckSummary ?? INITIAL_APP_STATE.nis2RuleCheckSummary,

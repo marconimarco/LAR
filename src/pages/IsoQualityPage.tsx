@@ -290,6 +290,33 @@ Restituisci ESCLUSIVAMENTE un oggetto JSON valido con schema:
         </select>
       </div>
 
+      {/* Percorso Guidato 3 Passi + Nota Ente Certificatore */}
+      <section className="rounded-2xl border border-[#e4dfd5] bg-white p-5 space-y-3">
+        <div className="grid gap-3 md:grid-cols-3">
+          <div className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3.5 text-xs">
+            <p className="font-mono font-semibold text-[#2e5a27]">01. Scegli la norma</p>
+            <p className="mt-1 text-[#596157]">
+              Seleziona ISO 21401 (sostenibilità), ISO 22000 (HACCP) o ISO 9001 (processi di rete).
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3.5 text-xs">
+            <p className="font-mono font-semibold text-[#2e5a27]">02. Verifica requisiti &amp; note</p>
+            <p className="mt-1 text-[#596157]">
+              Aggiorna stato Conforme / Parziale / Non conforme e annota le evidenze trovate in azienda.
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3.5 text-xs">
+            <p className="font-mono font-semibold text-[#b85d3b]">03. Genera Pre-Audit &amp; Manuale</p>
+            <p className="mt-1 text-[#596157]">
+              Ottieni il piano azioni correttive e la bozza manuale scaricabile (.md) prima dell’audit ufficiale.
+            </p>
+          </div>
+        </div>
+        <p className="text-[11px] text-[#596157]">
+          <strong>Avviso trasparenza:</strong> questo modulo supporta il pre-audit interno e la stesura delle bozze documentali; la certificazione legale è rilasciata esclusivamente da un Ente Terzo accreditato.
+        </p>
+      </section>
+
       {/* Selettore Standard ISO */}
       <div className="grid gap-4 md:grid-cols-3">
         {(Object.keys(STANDARD_META) as IsoStandardCode[]).map((code) => {
@@ -328,17 +355,17 @@ Restituisci ESCLUSIVAMENTE un oggetto JSON valido con schema:
                 Bilancio Economia Circolare collegato a ISO 21401
               </p>
               <p className="mt-0.5 text-xs text-[#3b473a]">
-                <span className="font-mono font-semibold">{circularMetrics.totalKg} kg</span> tracciati ·{' '}
-                <span className="font-mono font-semibold">{circularMetrics.circularSharePct}%</span> valorizzati in azienda o tra soci L.A.R. ·{' '}
-                <span className="font-mono font-semibold">{circularMetrics.totalCo2Kg} kg CO₂e</span> risparmiata
+                <span className="font-mono font-semibold tabular-nums">{circularMetrics.totalKg} kg</span> tracciati ·{' '}
+                <span className="font-mono font-semibold tabular-nums">{circularMetrics.circularSharePct}%</span> valorizzati in azienda o tra soci L.A.R. ·{' '}
+                <span className="font-mono font-semibold tabular-nums">{circularMetrics.totalCo2Kg} kg CO₂e</span> risparmiata
               </p>
             </div>
           </div>
           <Link
-            to="/economia-circolare"
-            className="inline-flex shrink-0 items-center justify-center rounded-lg border border-[#2e5a27] bg-white px-3.5 py-2 text-xs font-medium text-[#2e5a27] hover:bg-[#faf8f5]"
+            to="/rete-associati"
+            className="inline-flex shrink-0 items-center justify-center rounded-lg border border-[#2e5a27] bg-white px-3.5 py-2 text-xs font-medium text-[#2e5a27] hover:bg-[#faf8f5] whitespace-nowrap"
           >
-            Apri Registro Rifiuti &amp; Scarti
+            Apri Scambi &amp; Registro CER
           </Link>
         </div>
       )}

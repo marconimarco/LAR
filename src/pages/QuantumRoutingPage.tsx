@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Leaf,
   MapPin,
+  Package,
   Play,
   Route,
   Save,
@@ -15,18 +16,19 @@ import {
   type QuboSolverOutput,
 } from '../utils/quboSolver';
 
-function projectToSvg(lat: number, lng: number): { x: number; y: number } {
-  // Mappa Emilia-Romagna: lng ~ 9.75..12.05, lat ~ 44.10..44.95
-  const minLng = 9.7;
-  const maxLng = 12.1;
-  const minLat = 44.1;
-  const maxLat = 44.98;
+function projectToSvg(
+  lat: number,
+  lng: number,
+  bounds: { minLat: number; maxLat: number; minLng: number; maxLng: number }
+): { x: number; y: number } {
   const w = 520;
   const h = 230;
-  const padX = 48;
+  const padX = 52;
   const padY = 30;
-  const x = padX + ((lng - minLng) / (maxLng - minLng)) * (w - padX * 2);
-  const y = h - padY - ((lat - minLat) / (maxLat - minLat)) * (h - padY * 2);
+  const spanLng = Math.max(0.4, bounds.maxLng - bounds.minLng);
+  const spanLat = Math.max(0.25, bounds.maxLat - bounds.minLat);
+  const x = padX + ((lng - bounds.minLng) / spanLng) * (w - padX * 2);
+  const y = h - padY - ((lat - bounds.minLat) / spanLat) * (h - padY * 2);
   return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)) };
 }
 
@@ -59,6 +61,16 @@ export const QuantumRoutingPage: React.FC = () => {
     [candidateStops, selectedStopIds]
   );
 
+  const activeExchanges = useMemo(
+    () => appState.exchanges.filter((e) => e.status !== 'consegnato'),
+    [appState.exchanges]
+  );
+
+  const activeSurplus = useMemo(
+    () => appState.surplusListings.filter((s) => s.status !== 'completato'),
+    [appState.surplusListings]
+  );
+
   const [solverResult, setSolverResult] = useState<QuboSolverOutput | null>(() => {
     const initialStops = appState.agriturismi.filter((a) => a.id !== defaultDepotId).slice(0, 4);
     if (initialStops.length < 2) return null;
@@ -81,6 +93,48 @@ export const QuantumRoutingPage: React.FC = () => {
       if (prev.length >= 5) return prev;
       return [...prev, stopId];
     });
+  };
+
+  const handleLoadStopsFromExchanges = () => {
+    const collectedIds = new Set<string>();
+
+    activeExchanges.forEach((ex) => {
+      const fromMatch = appState.agriturismi.find((a) => a.name === ex.fromAgriturismo);
+      const toMatch = appState.agriturismi.find((a) => a.name === ex.toAgriturismo);
+      if (fromMatch && fromMatch.id !== depot.id) collectedIds.add(fromMatch.id);
+      if (toMatch && toMatch.id !== depot.id) collectedIds.add(toMatch.id);
+    });
+
+    activeSurplus.forEach((item) => {
+      if (item.agriturismoId !== depot.id) collectedIds.add(item.agriturismoId);
+    });
+
+    let nextIds = Array.from(collectedIds).slice(0, 5);
+    if (nextIds.length < 2) {
+      candidateStops.forEach((c) => {
+        if (nextIds.length < 2 && !nextIds.includes(c.id)) {
+          nextIds.push(c.id);
+        }
+      });
+    }
+
+    setSelectedStopIds(nextIds);
+    const nextStops = candidateStops.filter((a) => nextIds.includes(a.id)).slice(0, 5);
+    if (nextStops.length >= 2) {
+      const result = solveQuboSimulatedAnnealing({
+        depot,
+        stops: nextStops,
+        initialTemp: 220,
+        coolingRate: 0.985,
+        iterations: 2400,
+        penaltyWeight: 280,
+        prioritizePerishables,
+      });
+      setSolverResult(result);
+      setSavedNotice(
+        `Caricate ${nextStops.length} tappe dagli scambi ed eccedenze attive e ricalcolato il giro.`
+      );
+    }
   };
 
   const handleRunSolver = () => {
@@ -114,9 +168,22 @@ export const QuantumRoutingPage: React.FC = () => {
   };
 
   const mapVisual = useMemo(() => {
-    const nodes = appState.agriturismi.map((agri) => {
+    const plottedFarms = solverResult
+      ? [depot, ...solverResult.orderedStops]
+      : appState.agriturismi;
+    const coordsList = plottedFarms.map(getStructureCoords);
+    const lats = coordsList.map((c) => c.lat);
+    const lngs = coordsList.map((c) => c.lng);
+    const bounds = {
+      minLat: (lats.length ? Math.min(...lats) : 44.1) - 0.15,
+      maxLat: (lats.length ? Math.max(...lats) : 44.98) + 0.15,
+      minLng: (lngs.length ? Math.min(...lngs) : 9.7) - 0.25,
+      maxLng: (lngs.length ? Math.max(...lngs) : 12.1) + 0.25,
+    };
+
+    const nodes = plottedFarms.map((agri) => {
       const c = getStructureCoords(agri);
-      const svg = projectToSvg(c.lat, c.lng);
+      const svg = projectToSvg(c.lat, c.lng, bounds);
       const stopOrder = solverResult
         ? solverResult.orderedStops.findIndex((s) => s.id === agri.id) + 1
         : 0;
@@ -133,7 +200,7 @@ export const QuantumRoutingPage: React.FC = () => {
     const orderedCoords = solverResult
       ? [depot, ...solverResult.orderedStops, depot].map((agri) => {
           const c = getStructureCoords(agri);
-          return projectToSvg(c.lat, c.lng);
+          return projectToSvg(c.lat, c.lng, bounds);
         })
       : [];
 
@@ -149,13 +216,13 @@ export const QuantumRoutingPage: React.FC = () => {
       <div className="flex flex-col justify-between gap-4 border-b border-[#e4dfd5] pb-5 lg:flex-row lg:items-end">
         <div>
           <p className="text-xs font-medium text-[#b85d3b]">
-            Modulo E · Logistica Semplice tra Agriturismi
+            Modulo Staff &amp; Admin · Logistica Rete tra Agriturismi
           </p>
           <h1 className="mt-1 font-serif text-3xl font-semibold text-[#1f261e]">
-            Pianificatore Giri Visivo L.A.R.
+            Pianificatore Giri &amp; Consegne L.A.R.
           </h1>
           <p className="mt-1 text-sm text-[#596157]">
-            Seleziona il punto di partenza e le strutture da raggiungere: il sistema calcola l’ordine di viaggio più corto per ritiri eccedenze, scambi filiera e navetta bagagli.
+            Ottimizza il giro furgoni L.A.R. a partire dagli scambi di filiera e dalle eccedenze attive tra i soci in Emilia-Romagna.
           </p>
         </div>
 
@@ -184,14 +251,86 @@ export const QuantumRoutingPage: React.FC = () => {
 
           <button
             type="button"
+            onClick={handleLoadStopsFromExchanges}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#2e5a27] bg-white px-3.5 py-2 text-xs font-medium text-[#2e5a27] hover:bg-[#eef3ec] whitespace-nowrap shrink-0"
+          >
+            <Package className="h-3.5 w-3.5" />
+            Carica tappe da scambi attivi
+          </button>
+
+          <button
+            type="button"
             onClick={handleRunSolver}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#2e5a27] px-4 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] whitespace-nowrap"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#2e5a27] px-4 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] whitespace-nowrap shrink-0"
           >
             <Play className="h-3.5 w-3.5" />
             Calcola Giro Migliore
           </button>
         </div>
       </div>
+
+      {/* Richieste & Scambi Attivi da Ritirare */}
+      <section className="rounded-2xl border border-[#e4dfd5] bg-white p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e4dfd5] pb-3">
+          <div className="flex items-center gap-2">
+            <Package className="h-4 w-4 text-[#b85d3b]" />
+            <h2 className="font-serif text-base font-semibold text-[#1f261e]">
+              Richieste Filiera &amp; Eccedenze Attive ({activeExchanges.length + activeSurplus.length})
+            </h2>
+          </div>
+          <span className="text-xs text-[#596157]">
+            Usa il pulsante in alto per importare automaticamente queste strutture nelle tappe del giro.
+          </span>
+        </div>
+
+        {activeExchanges.length === 0 && activeSurplus.length === 0 ? (
+          <p className="mt-3 text-xs text-[#596157]">
+            Nessuno scambio o eccedenza aperta in attesa di ritiro al momento.
+          </p>
+        ) : (
+          <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {activeExchanges.map((ex) => (
+              <div
+                key={ex.id}
+                className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3 text-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-mono font-semibold text-[#b85d3b]">{ex.id}</span>
+                  <span className="font-medium text-[#2e5a27]">
+                    {ex.status === 'in_transito' ? 'In transito' : 'Da ritirare'}
+                  </span>
+                </div>
+                <p className="mt-1 font-medium text-[#1f261e]">
+                  {ex.product} ({ex.quantity} {ex.unit})
+                </p>
+                <p className="mt-0.5 text-[11px] text-[#596157]">
+                  {ex.fromAgriturismo} → {ex.toAgriturismo}
+                </p>
+              </div>
+            ))}
+
+            {activeSurplus.map((item) => (
+              <div
+                key={item.id}
+                className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3 text-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-mono font-semibold text-[#2e5a27]">
+                    {item.listingType === 'urgenza' ? 'Urgenza' : 'Eccedenza'}
+                  </span>
+                  <span className="font-mono text-[#596157]">{item.province}</span>
+                </div>
+                <p className="mt-1 font-medium text-[#1f261e]">
+                  {item.productName} ({item.quantity} {item.unit})
+                </p>
+                <p className="mt-0.5 text-[11px] text-[#596157]">
+                  {item.agriturismoName} · Ritiro {item.pickupWindow}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       {/* Selezione Tappe + Mappa Visiva Emilia-Romagna */}
       <div className="grid gap-6 lg:grid-cols-12">
@@ -204,7 +343,8 @@ export const QuantumRoutingPage: React.FC = () => {
           </div>
 
           <p className="text-xs text-[#596157]">
-            Seleziona da 2 a 5 strutture per il giro (partenza e rientro presso <strong className="text-[#1f261e]">{depot.name}</strong>):
+            Seleziona da 2 a 5 strutture per il giro (partenza e rientro presso{' '}
+            <strong className="text-[#1f261e]">{depot.name}</strong>):
           </p>
 
           <div className="space-y-1.5">
@@ -255,7 +395,7 @@ export const QuantumRoutingPage: React.FC = () => {
                 2. Mappa Visiva Giro Emilia-Romagna
               </h2>
             </div>
-            <span className="text-xs text-[#596157]">
+            <span className="text-xs text-[#596157] tabular-nums">
               {activeStops.length} tappe selezionate
             </span>
           </div>
@@ -267,7 +407,6 @@ export const QuantumRoutingPage: React.FC = () => {
               role="img"
               aria-label="Mappa percorso tra agriturismi L.A.R. in Emilia-Romagna"
             >
-              {/* Asse indicativo Via Emilia */}
               <line
                 x1="36"
                 y1="72"
@@ -354,7 +493,7 @@ export const QuantumRoutingPage: React.FC = () => {
                 <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#b85d3b]">
                   -{solverResult.kmSaved} km
                 </p>
-                <div className="mt-1 flex items-center gap-3 text-[11px] text-[#596157]">
+                <div className="mt-1 flex items-center gap-3 text-[11px] text-[#596157] tabular-nums">
                   <span className="inline-flex items-center gap-1">
                     <Timer className="h-3 w-3 text-[#b85d3b]" /> ~{timeSavedMinutes} min
                   </span>
@@ -381,7 +520,7 @@ export const QuantumRoutingPage: React.FC = () => {
             <button
               type="button"
               onClick={handleSaveRoute}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#b85d3b] px-3.5 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#94482c] whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#b85d3b] px-3.5 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#94482c] whitespace-nowrap shrink-0"
             >
               <Save className="h-3.5 w-3.5" />
               Salva Giro Consegne
@@ -430,7 +569,7 @@ export const QuantumRoutingPage: React.FC = () => {
                       <strong className="font-mono text-[#b85d3b]">{plan.id}</strong> ·{' '}
                       {plan.depotName}
                     </span>
-                    <span className="font-mono font-semibold text-[#2e5a27] whitespace-nowrap">
+                    <span className="font-mono font-semibold tabular-nums text-[#2e5a27] whitespace-nowrap">
                       {plan.totalDistanceKm} km
                     </span>
                   </div>

@@ -345,6 +345,26 @@ export const ConciergePage: React.FC = () => {
         </div>
       </div>
 
+      {/* Panoramica 2 Prospettive: Ospite vs Gestore/Admin */}
+      <div className="grid gap-3 md:grid-cols-2">
+        <div className="rounded-xl border border-[#e4dfd5] bg-white p-4 text-xs">
+          <p className="font-semibold text-[#2e5a27]">Vista Ospite (Chat Multilingua 24/7)</p>
+          <p className="mt-1 leading-relaxed text-[#596157]">
+            Seleziona una singola struttura o l’intera rete Emilia-Romagna: l’AI risponde su allergeni, prezzi, Workation e ricarica e-bike attingendo alle schede e ai documenti caricati.
+          </p>
+        </div>
+        <div className="rounded-xl border border-[#e4dfd5] bg-white p-4 text-xs">
+          <p className="font-semibold text-[#b85d3b]">Vista Gestore / Staff / Admin (Alimentazione Dati RAG)</p>
+          <p className="mt-1 leading-relaxed text-[#596157]">
+            I titolari e l’admin aggiornano qui sotto tariffe, allergeni e note operative RAG; Staff e Soci caricano PDF/schede evento in{' '}
+            <Link to="/copilot-gestore" className="font-medium text-[#2e5a27] underline">
+              EcoPilot Gestore
+            </Link>
+            .
+          </p>
+        </div>
+      </div>
+
       {/* Panoramica RAG caricata dai Proprietari (visibile a Staff L.A.R. & Admin) */}
       {canInspectAllRag && (
         <section className="rounded-2xl border border-[#e4dfd5] bg-white p-6 space-y-4">
@@ -545,7 +565,9 @@ export const ConciergePage: React.FC = () => {
             onChange={(e) => setChatStructureFilter(e.target.value)}
             className="rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-1.5 text-xs font-medium text-[#1f261e]"
           >
-            <option value="all">Tutta la rete L.A.R. (6 strutture)</option>
+            <option value="all">
+              Tutta la rete L.A.R. ({appState.agriturismi.filter((a) => a.status !== 'sospeso').length} strutture)
+            </option>
             {appState.agriturismi
               .filter((a) => a.status !== 'sospeso')
               .map((a) => (

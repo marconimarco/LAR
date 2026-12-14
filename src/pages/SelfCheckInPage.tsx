@@ -90,7 +90,7 @@ export const SelfCheckInPage: React.FC = () => {
       {isHostOrAdmin && (
         <div className="rounded-xl border border-[#2e5a27]/25 bg-[#eef3ec] px-4 py-3 text-xs text-[#2e5a27]">
           <strong>Anteprima flusso ospite:</strong> stai visualizzando la schermata usata dal cliente per inviare il documento. Puoi approvare e inviare i PIN Smart-Lock sia qui sotto sia direttamente da{' '}
-          <Link to="/struttura" className="font-semibold underline">
+          <Link to="/dashboard" className="font-semibold underline">
             La Mia Struttura
           </Link>{' '}
           e{' '}
@@ -138,7 +138,10 @@ export const SelfCheckInPage: React.FC = () => {
               </select>
               {selectedStructure && (
                 <p className="mt-1 text-[11px] text-[#596157]">
-                  Località: {selectedStructure.municipality} · Arrivo {selectedBooking.checkIn} → Partenza {selectedBooking.checkOut}
+                  Località: {selectedStructure.municipality} · Arrivo {selectedBooking.checkIn} → Partenza {selectedBooking.checkOut} · Recapito PIN:{' '}
+                  <span className="font-mono text-[#1f261e]">
+                    {selectedBooking.guestPhone || selectedBooking.guestEmail || 'da completare'}
+                  </span>
                 </p>
               )}
             </div>

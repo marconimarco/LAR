@@ -1,4 +1,5 @@
-import type { Agriturismo, EmiliaProvince } from '../types/lar';
+import { getProvinceInfo } from '../data/italyRegionsMap.ts';
+import type { Agriturismo } from '../types/lar';
 
 export interface GeoCoord {
   lat: number;
@@ -12,19 +13,20 @@ export const STRUCTURE_COORDS: Record<string, GeoCoord> = {
   'agri-vigne-antiche': { lat: 44.2229, lng: 11.7731 }, // Brisighella (RA)
   'agri-podere-taro': { lat: 44.8664, lng: 10.0612 }, // Fidenza (PR)
   'agri-colli-gravel': { lat: 44.8492, lng: 9.8734 }, // Castell'Arquato (PC)
-};
-
-const PROVINCE_FALLBACK_COORDS: Record<EmiliaProvince, GeoCoord> = {
-  BO: { lat: 44.6481, lng: 11.3758 },
-  MO: { lat: 44.5968, lng: 11.0532 },
-  FE: { lat: 44.6149, lng: 11.8364 },
-  RA: { lat: 44.2229, lng: 11.7731 },
-  PR: { lat: 44.8664, lng: 10.0612 },
-  PC: { lat: 44.8492, lng: 9.8734 },
+  'agri-langhe-nebbiolo': { lat: 44.6378, lng: 7.9498 }, // La Morra (CN)
+  'agri-franciacorta-ulivi': { lat: 45.6001, lng: 9.9721 }, // Erbusco (BS)
+  'agri-valdobbiadene-colli': { lat: 45.9016, lng: 11.9977 }, // Valdobbiadene (TV)
+  'agri-chianti-cipressi': { lat: 43.4865, lng: 11.3728 }, // Radda in Chianti (SI)
+  'agri-murgia-trulli': { lat: 40.7286, lng: 17.578 }, // Ostuni (BR)
+  'agri-val-noto-mandorle': { lat: 36.8906, lng: 15.0698 }, // Noto (SR)
 };
 
 export function getStructureCoords(agriturismo: Pick<Agriturismo, 'id' | 'province'>): GeoCoord {
-  return STRUCTURE_COORDS[agriturismo.id] ?? PROVINCE_FALLBACK_COORDS[agriturismo.province];
+  const exact = STRUCTURE_COORDS[agriturismo.id];
+  if (exact) return exact;
+  const prov = getProvinceInfo(agriturismo.province);
+  if (prov) return { lat: prov.lat, lng: prov.lng };
+  return { lat: 44.4949, lng: 11.3426 };
 }
 
 export function roadDistanceKm(a: GeoCoord, b: GeoCoord): number {

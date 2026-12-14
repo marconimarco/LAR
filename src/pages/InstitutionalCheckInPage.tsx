@@ -10,6 +10,7 @@ interface ExtractedGuestPayload {
   gender: 'M' | 'F';
   birthDate: string;
   birthPlace: string;
+  residence?: string;
   citizenship: string;
   documentType: 'IDENT' | 'PASSP' | 'PATEN';
   documentNumber: string;
@@ -79,7 +80,7 @@ function buildRoss1000Xml(records: InstitutionalGuestRecord[]): string {
       <tipo_alloggiato>${r.guestKindCode}</tipo_alloggiato>
       <sesso>${r.gender}</sesso>
       <cittadinanza>${r.citizenship}</cittadinanza>
-      <provenienza>${r.birthPlace}</provenienza>
+      <provenienza>${r.residence || r.birthPlace}</provenienza>
     </arrivo>`
     )
     .join('\n');
@@ -123,6 +124,7 @@ export const InstitutionalCheckInPage: React.FC = () => {
   const [gender, setGender] = useState<'M' | 'F'>('F');
   const [birthDate, setBirthDate] = useState('1988-04-12');
   const [birthPlace, setBirthPlace] = useState("REGGIO NELL'EMILIA (RE)");
+  const [residence, setResidence] = useState("REGGIO NELL'EMILIA (RE)");
   const [citizenship, setCitizenship] = useState('ITALIA');
   const [documentType, setDocumentType] = useState<'IDENT' | 'PASSP' | 'PATEN'>('IDENT');
   const [documentNumber, setDocumentNumber] = useState('CA991420RE');
@@ -244,6 +246,7 @@ export const InstitutionalCheckInPage: React.FC = () => {
       gender,
       birthDate,
       birthPlace,
+      residence,
       citizenship,
       documentType,
       documentNumber,
@@ -448,7 +451,7 @@ export const InstitutionalCheckInPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <label className="block text-xs font-medium text-[#1f261e]">Data nascita</label>
               <input
@@ -466,6 +469,16 @@ export const InstitutionalCheckInPage: React.FC = () => {
                 type="text"
                 value={birthPlace}
                 onChange={(e) => setBirthPlace(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-xs uppercase"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#1f261e]">Residenza / Provenienza</label>
+              <input
+                required
+                type="text"
+                value={residence}
+                onChange={(e) => setResidence(e.target.value)}
                 className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-xs uppercase"
               />
             </div>
@@ -596,6 +609,9 @@ export const InstitutionalCheckInPage: React.FC = () => {
                   <td className="px-5 py-3 font-mono">{rec.id}</td>
                   <td className="px-5 py-3 font-medium text-[#1f261e]">
                     {rec.surname} {rec.firstName} ({rec.citizenship})
+                    <span className="block text-[11px] font-normal text-[#596157]">
+                      Prov.: {rec.residence || rec.birthPlace}
+                    </span>
                   </td>
                   <td className="px-5 py-3 font-mono text-[#596157]">
                     {rec.documentType} · {rec.documentNumber}

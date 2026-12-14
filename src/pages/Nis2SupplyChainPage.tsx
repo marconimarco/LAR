@@ -80,6 +80,7 @@ export const Nis2SupplyChainPage: React.FC = () => {
 
   const canAddNis2Rule = activeProfile.role === 'staff' || activeProfile.role === 'admin';
   const [activeTab, setActiveTab] = useState<'checklist' | 'fornitori' | 'incident'>('checklist');
+  const [domainFilter, setDomainFilter] = useState<string>('ALL');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   // Verifica aggiornamento normativo NIS2
@@ -120,6 +121,17 @@ export const Nis2SupplyChainPage: React.FC = () => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
+
+  const checklistDomains = useMemo(() => {
+    const unique = new Set<string>();
+    appState.nis2Checklist.forEach((item) => unique.add(item.domain));
+    return Array.from(unique);
+  }, [appState.nis2Checklist]);
+
+  const filteredChecklist = useMemo(() => {
+    if (domainFilter === 'ALL') return appState.nis2Checklist;
+    return appState.nis2Checklist.filter((item) => item.domain === domainFilter);
+  }, [appState.nis2Checklist, domainFilter]);
 
   const complianceScore = useMemo(() => {
     if (appState.nis2Checklist.length === 0) return 0;
@@ -417,7 +429,35 @@ export const Nis2SupplyChainPage: React.FC = () => {
             </form>
           )}
 
-          {appState.nis2Checklist.map((item) => (
+          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#e4dfd5] bg-white p-2">
+            <button
+              type="button"
+              onClick={() => setDomainFilter('ALL')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 ${
+                domainFilter === 'ALL'
+                  ? 'bg-[#2e5a27] text-[#faf8f5]'
+                  : 'text-[#596157] hover:bg-[#faf8f5]'
+              }`}
+            >
+              Tutti gli ambiti ({appState.nis2Checklist.length})
+            </button>
+            {checklistDomains.map((dom) => (
+              <button
+                key={dom}
+                type="button"
+                onClick={() => setDomainFilter(dom)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 ${
+                  domainFilter === dom
+                    ? 'bg-[#2e5a27] text-[#faf8f5]'
+                    : 'text-[#596157] hover:bg-[#faf8f5]'
+                }`}
+              >
+                {dom}
+              </button>
+            ))}
+          </div>
+
+          {filteredChecklist.map((item) => (
             <div
               key={item.id}
               className="rounded-xl border border-[#e4dfd5] bg-white p-5 transition-colors hover:border-[#2e5a27]/40"

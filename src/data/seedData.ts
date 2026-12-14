@@ -1,5 +1,6 @@
 import type {
   AcademyCourse,
+  AdoptableProject,
   Agriturismo,
   ArpaeWeatherAlert,
   BookingRequest,
@@ -77,6 +78,7 @@ export const INITIAL_AGRITURISMI: Agriturismo[] = [
   {
     id: 'agri-podere-sg',
     name: 'Podere San Giorgio',
+    region: 'Emilia-Romagna',
     province: 'BO',
     municipality: 'San Giorgio di Piano (BO)',
     ownerName: 'Marco Bellini',
@@ -114,6 +116,7 @@ export const INITIAL_AGRITURISMI: Agriturismo[] = [
   {
     id: 'agri-corte-querce',
     name: 'Cantina & Corte delle Querce',
+    region: 'Emilia-Romagna',
     province: 'MO',
     municipality: 'Castelfranco Emilia (MO)',
     ownerName: 'Chiara Montanari',
@@ -147,6 +150,7 @@ export const INITIAL_AGRITURISMI: Agriturismo[] = [
   {
     id: 'agri-valle-reno',
     name: 'Tenuta Valle del Reno',
+    region: 'Emilia-Romagna',
     province: 'FE',
     municipality: 'Argenta (FE)',
     ownerName: 'Lorenzo Cavalli',
@@ -184,6 +188,7 @@ export const INITIAL_AGRITURISMI: Agriturismo[] = [
   {
     id: 'agri-vigne-antiche',
     name: 'Cascina delle Vigne Antiche',
+    region: 'Emilia-Romagna',
     province: 'RA',
     municipality: 'Brisighella (RA)',
     ownerName: 'Matteo Sangiorgi',
@@ -217,6 +222,7 @@ export const INITIAL_AGRITURISMI: Agriturismo[] = [
   {
     id: 'agri-podere-taro',
     name: 'Podere Parmigiano del Taro',
+    region: 'Emilia-Romagna',
     province: 'PR',
     municipality: 'Fidenza (PR)',
     ownerName: 'Federica Rinaldi',
@@ -250,6 +256,7 @@ export const INITIAL_AGRITURISMI: Agriturismo[] = [
   {
     id: 'agri-colli-gravel',
     name: 'Corte dei Colli & Gravel',
+    region: 'Emilia-Romagna',
     province: 'PC',
     municipality: "Castell'Arquato (PC)",
     ownerName: 'Davide Malaspina',
@@ -283,6 +290,234 @@ export const INITIAL_AGRITURISMI: Agriturismo[] = [
     description:
       'Borgo agricolo attrezzato per cicloturismo gravel e smart working vista vigneti sui Colli Piacentini, con colonnina Bosch/Shimano per e-bike e servizio navetta bagagli.',
     imageUrl: withBasePath('src/assets/images/agriturismo_cicloturismo_colli_1796929102789.jpg'),
+  },
+  {
+    id: 'agri-langhe-nebbiolo',
+    name: 'Tenuta Bricco delle Vigne',
+    region: 'Piemonte',
+    province: 'CN',
+    municipality: 'La Morra (CN)',
+    ownerName: 'Lorenzo Ferrero',
+    roomsTotal: 8,
+    roomsOccupied: 6,
+    status: 'attivo',
+    annualFeeEur: 650,
+    feePaid: true,
+    monthlyRevenueEur: 13400,
+    certifications: ['UNESCO Paesaggi Vitivinicoli', 'SQNPI Sostenibile'],
+    specialties: ['Barolo DOCG', 'Nocciola Piemonte IGP', 'Tajarin ai 40 tuorli'],
+    experiences: [
+      'Trekking tra le vigne delle Langhe',
+      'Degustazione verticale di Nebbiolo',
+      'Smart working nella sala belvedere',
+    ],
+    allergenOptions: ['Varianti senza glutine', 'Menù vegetariano piemontese'],
+    pricePerNightEur: 142,
+    tableBookingAvailable: true,
+    ebikeCharging: true,
+    luggageTransferHub: true,
+    workation: {
+      enabled: true,
+      downloadMbps: 130,
+      uploadMbps: 44,
+      pingMs: 13,
+      vineyardDesks: 5,
+      weekdayPriceEur: 108,
+      quietZoneLabel: 'Belvedere Langhe · Fibra dedicata',
+    },
+    description:
+      'Cascina panoramica sui crinali di La Morra con suite affacciate sulle colline del Barolo, postazioni Workation silenziose e hub e-bike lungo i sentieri delle Langhe.',
+    imageUrl: withBasePath('src/assets/images/agriturismo_podere_san_giorgio_1796928788739.jpg'),
+  },
+  {
+    id: 'agri-franciacorta-ulivi',
+    name: 'Cascina Monte Orfano',
+    region: 'Lombardia',
+    province: 'BS',
+    municipality: 'Erbusco (BS)',
+    ownerName: 'Giulia Bellometti',
+    roomsTotal: 9,
+    roomsOccupied: 5,
+    status: 'attivo',
+    annualFeeEur: 650,
+    feePaid: true,
+    monthlyRevenueEur: 12100,
+    certifications: ['Franciacorta DOCG', 'Biologico ICEA'],
+    specialties: ['Franciacorta Satèn', 'Olio del Sebino', 'Tinca al forno'],
+    experiences: [
+      'Visita in cantina storica tra i lieviti',
+      'Pedalata verso il Lago d’Iseo',
+      'Smart working in limonaia',
+    ],
+    allergenOptions: ['Cucina senza lattosio', 'Piatti privi di glutine su richiesta'],
+    pricePerNightEur: 136,
+    tableBookingAvailable: true,
+    ebikeCharging: true,
+    luggageTransferHub: false,
+    workation: {
+      enabled: true,
+      downloadMbps: 148,
+      uploadMbps: 52,
+      pingMs: 10,
+      vineyardDesks: 6,
+      weekdayPriceEur: 104,
+      quietZoneLabel: 'Antica Limonaia · Wi-Fi 6 + scrivanie ergonomiche',
+    },
+    description:
+      'Dimora agricola immersa nei vigneti della Franciacorta ai piedi del Monte Orfano, progettata per soggiorni workation a breve distanza da Milano, Bergamo e Lago d’Iseo.',
+    imageUrl: withBasePath('src/assets/images/agriturismo_cantina_lambrusco_1796928788462.jpg'),
+  },
+  {
+    id: 'agri-valdobbiadene-colli',
+    name: 'Podere Rive del Prosecco',
+    region: 'Veneto',
+    province: 'TV',
+    municipality: 'Valdobbiadene (TV)',
+    ownerName: 'Marco Bressan',
+    roomsTotal: 7,
+    roomsOccupied: 4,
+    status: 'attivo',
+    annualFeeEur: 600,
+    feePaid: true,
+    monthlyRevenueEur: 9800,
+    certifications: ['Colline del Prosecco UNESCO', 'Bike Hospitality Veneto'],
+    specialties: ['Valdobbiadene Superiore DOCG', 'Formaggi di malga', 'Radicchio tardivo'],
+    experiences: [
+      'Ciclo-anello delle Rive in e-bike',
+      'Merenda contadina in vigna eroica',
+      'Degustazione spumanti rifermentati',
+    ],
+    allergenOptions: ['Taglieri senza glutine', 'Opzioni vegetariane'],
+    pricePerNightEur: 124,
+    tableBookingAvailable: true,
+    ebikeCharging: true,
+    luggageTransferHub: true,
+    workation: {
+      enabled: false,
+      downloadMbps: 65,
+      uploadMbps: 22,
+      pingMs: 21,
+      vineyardDesks: 2,
+      weekdayPriceEur: 92,
+      quietZoneLabel: 'Terrazza delle Rive',
+    },
+    description:
+      'Agriturismo vitivinicolo tra le colline eroiche di Valdobbiadene con cantina di famiglia, deposito bici attrezzato e cucina veneta di stagione.',
+    imageUrl: withBasePath('src/assets/images/agriturismo_cicloturismo_colli_1796929102789.jpg'),
+  },
+  {
+    id: 'agri-chianti-cipressi',
+    name: 'Fattoria Poggio ai Cipressi',
+    region: 'Toscana',
+    province: 'SI',
+    municipality: 'Radda in Chianti (SI)',
+    ownerName: 'Elena Ricasoli',
+    roomsTotal: 11,
+    roomsOccupied: 8,
+    status: 'attivo',
+    annualFeeEur: 700,
+    feePaid: true,
+    monthlyRevenueEur: 16200,
+    certifications: ['Chianti Classico Bio', 'Olio Toscano IGP'],
+    specialties: ['Chianti Classico Riserva', 'Olio nuovo franto a freddo', 'Pici fatti a mano'],
+    experiences: [
+      'Degustazione in bottaia di rovere',
+      'Cicloturismo Strade Bianche Eroica',
+      'Smart working nel granaio in pietra',
+    ],
+    allergenOptions: ['Pasta senza glutine artigianale', 'Menù senza latticini'],
+    pricePerNightEur: 148,
+    tableBookingAvailable: true,
+    ebikeCharging: true,
+    luggageTransferHub: true,
+    workation: {
+      enabled: true,
+      downloadMbps: 124,
+      uploadMbps: 40,
+      pingMs: 14,
+      vineyardDesks: 6,
+      weekdayPriceEur: 112,
+      quietZoneLabel: 'Granaio Storico · Fibra + terrazza su Siena',
+    },
+    description:
+      'Fattoria biologica nel cuore del Chianti Classico con oliveti, vigne di Sangiovese, camere in pietra serena e stazione di ricarica per itinerari gravel toscani.',
+    imageUrl: withBasePath('src/assets/images/agriturismo_ospitalita_camere_1796928788926.jpg'),
+  },
+  {
+    id: 'agri-murgia-trulli',
+    name: 'Masseria Pietra Bianca',
+    region: 'Puglia',
+    province: 'BR',
+    municipality: 'Ostuni (BR)',
+    ownerName: 'Cosimo Semeraro',
+    roomsTotal: 10,
+    roomsOccupied: 7,
+    status: 'attivo',
+    annualFeeEur: 650,
+    feePaid: true,
+    monthlyRevenueEur: 13900,
+    certifications: ['Agricoltura Biologica Puglia', 'Ulivi Monumentali'],
+    specialties: ['Olio EVO Collina di Brindisi DOP', 'Orecchiette di grano arso', 'Fichi mandorlati'],
+    experiences: [
+      'Laboratorio pasta fresca sotto i trulli',
+      'Ciclovia dell’Acquedotto Pugliese',
+      'Lavoro da remoto nel giardino d’ulivi',
+    ],
+    allergenOptions: ['Cucina mediterranea senza lattosio', 'Farine alternative senza glutine'],
+    pricePerNightEur: 128,
+    tableBookingAvailable: true,
+    ebikeCharging: true,
+    luggageTransferHub: true,
+    workation: {
+      enabled: true,
+      downloadMbps: 112,
+      uploadMbps: 36,
+      pingMs: 17,
+      vineyardDesks: 5,
+      weekdayPriceEur: 96,
+      quietZoneLabel: 'Corte dei Trulli · Pergola ombreggiata con Wi-Fi mesh',
+    },
+    description:
+      'Antica masseria fortificata tra gli ulivi millenari della Valle d’Itria, con camere nei trulli restaurati, frantoio aziendale e accoglienza cicloturistica verso il mare.',
+    imageUrl: withBasePath('src/assets/images/agriturismo_orto_didattico_1796928789083.jpg'),
+  },
+  {
+    id: 'agri-val-noto-mandorle',
+    name: 'Baglio Terre di Noto',
+    region: 'Sicilia',
+    province: 'SR',
+    municipality: 'Noto (SR)',
+    ownerName: 'Salvo Caruso',
+    roomsTotal: 8,
+    roomsOccupied: 5,
+    status: 'attivo',
+    annualFeeEur: 600,
+    feePaid: true,
+    monthlyRevenueEur: 10800,
+    certifications: ['Presidio Mandorla di Noto', 'Biologico Sicilia'],
+    specialties: ['Nero d’Avola Eloro DOC', 'Mandorla Romana di Noto', 'Arance di Ribera & Limoni'],
+    experiences: [
+      'Raccolta agrumi e mandorle di stagione',
+      'Pedalata barocca Val di Noto',
+      'Cena siciliana nel baglio in pietra',
+    ],
+    allergenOptions: ['Piatti vegetali mediterranei', 'Opzioni senza glutine e lattosio'],
+    pricePerNightEur: 116,
+    tableBookingAvailable: true,
+    ebikeCharging: true,
+    luggageTransferHub: false,
+    workation: {
+      enabled: true,
+      downloadMbps: 94,
+      uploadMbps: 30,
+      pingMs: 19,
+      vineyardDesks: 4,
+      weekdayPriceEur: 88,
+      quietZoneLabel: 'Loggia degli Agrumi · Starlink + Wi-Fi 6',
+    },
+    description:
+      'Baglio rurale in pietra calcarea circondato da mandorleti, limoneti e vigneti di Nero d’Avola a pochi chilometri dal barocco di Noto e dalla Riserva di Vendicari.',
+    imageUrl: withBasePath('src/assets/images/agriturismo_caseificio_parma_1796929103000.jpg'),
   },
 ];
 
@@ -559,6 +794,7 @@ export const INITIAL_BOOKINGS: BookingRequest[] = [
     agriturismoName: 'Podere San Giorgio',
     guestName: 'Luca e Anna Veronesi',
     guestEmail: 'luca.veronesi@esempio.it',
+    guestPhone: '+39 347 8129401',
     checkIn: '2026-12-18',
     checkOut: '2026-12-20',
     guestsCount: 2,
@@ -576,6 +812,7 @@ export const INITIAL_BOOKINGS: BookingRequest[] = [
     agriturismoName: 'Cantina & Corte delle Querce',
     guestName: 'Famiglia Conti',
     guestEmail: 'conti.viaggi@esempio.it',
+    guestPhone: '+39 335 4401928',
     checkIn: '2026-12-22',
     checkOut: '2026-12-25',
     guestsCount: 2,
@@ -596,6 +833,7 @@ export const INITIAL_BOOKINGS: BookingRequest[] = [
     agriturismoName: 'Tenuta Valle del Reno',
     guestName: 'Martina Zanichelli',
     guestEmail: 'm.zanichelli@esempio.it',
+    guestPhone: '+39 340 7781234',
     checkIn: '2026-12-12',
     checkOut: '2026-12-13',
     guestsCount: 2,
@@ -670,6 +908,8 @@ export const INITIAL_FIELD_LOGS: FieldLogEntry[] = [
     title: 'Controllo temperatura botti Pignoletto Lotto #26B',
     quantityLabel: '14,2 °C · 12 hl',
     notes: 'Rifermentazione regolare in botte di rovere, tappatura prevista per la settimana prossima.',
+    scheduledDate: '2026-12-14',
+    completed: false,
     timestamp: '2026-12-10T09:30:00Z',
     synced: true,
   },
@@ -683,6 +923,8 @@ export const INITIAL_FIELD_LOGS: FieldLogEntry[] = [
     title: 'Raccolto invernale cavolo nero e radicchio tardivo',
     quantityLabel: '48 kg',
     notes: 'Destinato alla cucina dell’agriturismo e a 2 cassette per Tenuta Valle del Reno.',
+    scheduledDate: '2026-12-15',
+    completed: true,
     timestamp: '2026-12-10T07:50:00Z',
     synced: true,
   },
@@ -696,6 +938,8 @@ export const INITIAL_FIELD_LOGS: FieldLogEntry[] = [
     title: 'Verifica celle frigo colazioni e trasformati',
     quantityLabel: '+3,1 °C conforme',
     notes: 'Sanificazione ripiani completata prima dell’arrivo ospiti del weekend.',
+    scheduledDate: '2026-12-18',
+    completed: false,
     timestamp: '2026-12-10T06:45:00Z',
     synced: true,
   },
@@ -831,6 +1075,7 @@ export const INITIAL_INSTITUTIONAL_RECORDS: InstitutionalGuestRecord[] = [
     gender: 'M',
     birthDate: '1984-05-14',
     birthPlace: 'BOLOGNA (BO)',
+    residence: 'BOLOGNA (BO)',
     citizenship: 'ITALIA',
     documentType: 'IDENT',
     documentNumber: 'CA783192BO',
@@ -851,6 +1096,7 @@ export const INITIAL_INSTITUTIONAL_RECORDS: InstitutionalGuestRecord[] = [
     gender: 'F',
     birthDate: '1991-09-22',
     birthPlace: 'MODENA (MO)',
+    residence: 'CARPI (MO)',
     citizenship: 'ITALIA',
     documentType: 'PASSP',
     documentNumber: 'YA4492018',
@@ -909,11 +1155,31 @@ export const ACADEMY_COURSES: AcademyCourse[] = [
     title: 'Accoglienza Rurale & Gestione Allergeni a Tavola',
     durationMinutes: 8,
     summary:
-      'Protocollo di benvenuto in agriturismo, comunicazione chiara sul Menù QR e prevenzione della contaminazione crociata in cucina.',
+      'Protocollo di benvenuto in agriturismo, comunicazione chiara sul Menù QR e prevenzione della contaminazione crociata in cucina secondo Reg. UE 1169/2011.',
     keyPoints: [
       'Verificare sempre eventuali allergie al momento della conferma soggiorno.',
       'Indirizzare l’ospite al Menù Digitale QR con filtri allergeni aggiornati.',
       'Separare taglieri e utensili per preparazioni senza glutine.',
+    ],
+    manualSections: [
+      {
+        heading: '1. Accoglienza diretta 0% OTA & Gestione Allergie pre-arrivo',
+        roleFocus: 'Titolare & Accoglienza',
+        content:
+          'Al momento della conferma della prenotazione diretta (camere, tavolo o workation), annotare immediatamente eventuali intolleranze dichiarate dall’ospite. Ricordare all’arrivo che il Passaporto Fidelity L.A.R. accredita automaticamente il 5% di cashback utilizzabile in tutte le strutture emiliano-romagnole della rete.',
+      },
+      {
+        heading: '2. Obblighi Reg. (UE) 1169/2011 e Menù Digitale QR',
+        roleFocus: 'Cucina & Sala',
+        content:
+          'I 14 allergeni principali (in particolare Glutine, Uova, Lattosio, Solfiti, Frutta a guscio e Sedano) devono essere dichiarati per iscritto per ogni piatto. Il Menù Digitale QR L.A.R. funge da scheda ufficiale di sala multilingua (IT/EN/DE/FR): prima di ogni servizio serale verificare che eventuali variazioni di ricetta siano aggiornate.',
+      },
+      {
+        heading: '3. Prevenzione contaminazione crociata in cucina',
+        roleFocus: 'Personale di Cucina',
+        content:
+          'Per i piatti senza glutine o privi di lattosio utilizzare superfici di lavoro dedicate, taglieri contrassegnati (es. colore verde/viola), pentolame pulito e acqua di cottura separata. Mai tostare pane senza glutine sulla stessa piastra usata per pane di grano tradizionale.',
+      },
     ],
     fallbackQuiz: [
       {
@@ -952,6 +1218,26 @@ export const ACADEMY_COURSES: AcademyCourse[] = [
       '“Dedicated vineyard desk with high-speed Wi-Fi” presenta le postazioni Workation.',
       '“Your 6-digit smart-lock PIN expires in 24 hours” chiarisce il Self Check-in.',
     ],
+    manualSections: [
+      {
+        heading: '1. Presentazione vini e degustazioni in sala (EN / DE)',
+        roleFocus: 'Cantina & Sommelier',
+        content:
+          'Inglese: "This Pignoletto is refermented in the bottle on native yeasts without filtration — pairing it with our 36-month aged Parmigiano highlights its dry minerality." Tedesco: "Dieser Wein wird nach traditioneller Methode auf der eigenen Hefe in der Flasche nachvergoren und stammt aus unseren biologischen Weinbergen."',
+      },
+      {
+        heading: '2. Istruzioni Self Check-in & Workation per viaggiatori esteri',
+        roleFocus: 'Accoglienza',
+        content:
+          'Inglese: "Once your host approves your ID document, you will receive a 6-digit smart-lock PIN valid for 24 hours. Your vineyard workation desk includes fiber + backup Wi-Fi." Tedesco: "Nach Bestätigung Ihres Ausweises durch den Gastgeber erhalten Sie Ihren 6-stelligen Smart-Lock-PIN."',
+      },
+      {
+        heading: '3. Gestione allergeni e prodotti DOP/IGP al tavolo',
+        roleFocus: 'Sala',
+        content:
+          'Spiegare chiaramente che il Parmigiano Reggiano stagionato oltre 30 mesi è naturalmente privo di lattosio ("naturally lactose-free due to long aging / von Natur aus laktosefrei dank langer Reifung") e che i lotti sul Menù QR mostrano tracciabilità e certificazione biologica.',
+      },
+    ],
     fallbackQuiz: [
       {
         question: 'Come traduci correttamente "Vino rifermentato in bottiglia sui lieviti"?',
@@ -989,6 +1275,26 @@ export const ACADEMY_COURSES: AcademyCourse[] = [
       'Registrare le temperature delle celle (+2 °C / +4 °C) anche in modalità offline.',
       'Segnalare chiaramente i percorsi pedonali e le aree di manovra mezzi agricoli.',
     ],
+    manualSections: [
+      {
+        heading: '1. Rischio Anidride Carbonica (CO₂) nei locali di cantina',
+        roleFocus: 'Operatori Cantina',
+        content:
+          'Durante la fermentazione tumultuosa dei mosti, la CO₂ si accumula verso il basso perché più densa dell’aria. Prima di accedere in locali seminterrati o vasche, attivare l’estrazione forzata dell’aria per almeno 15 minuti e non lavorare mai da soli durante travasi o follature.',
+      },
+      {
+        heading: '2. Catena del Freddo & Registro HACCP (+2 °C / +4 °C)',
+        roleFocus: 'Cucina & Caseificio',
+        content:
+          'Le celle positive per latticini, carni fresche e preparazioni pronte devono restare stabilmente tra +2 °C e +4 °C (surgelati ≤ -18 °C). Ogni rilevazione va registrata quotidianamente nello Scadenzario Campagna & Cantina: in assenza di segnale Wi-Fi/4G, la coda offline sincronizza automaticamente appena torna la rete.',
+      },
+      {
+        heading: '3. Sicurezza ospiti, biciclette e mezzi agricoli in corte',
+        roleFocus: 'Tutto lo Staff',
+        content:
+          'I sentieri per ospiti e cicloturisti (Ciclovia del Sole) devono restare separati dalle aree di manovra di trattori e rimorchi. Verificare prima del tramonto l’illuminazione delle colonnine e-bike e l’integrità dei parapetti in acetaia o fienile.',
+      },
+    ],
     fallbackQuiz: [
       {
         question: 'Quale gas si accumula in cantina durante la fermentazione tumultuosa?',
@@ -1020,11 +1326,31 @@ export const ACADEMY_COURSES: AcademyCourse[] = [
     title: 'Qualità ISO 9001, Tracciabilità ISO 22005 & Sostenibilità',
     durationMinutes: 9,
     summary:
-      'Gestione documentale dei lotti di prodotto per il Passaporto Digitale e audit interni per la rete Emilia-Romagna.',
+      'Gestione documentale dei lotti di prodotto per il Passaporto Digitale, adempimenti Questura Art. 109 TULPS e audit interni per la rete Emilia-Romagna.',
     keyPoints: [
       'Ogni lotto (es. LOT-PIG-26B) deve essere collegato a particella agricola e data raccolta.',
       'La non conformità va documentata nel Registro Campagna & Cantina.',
       'I tracciati Alloggiati Web e ISTAT Ross 1000 vanno verificati dall’operatore.',
+    ],
+    manualSections: [
+      {
+        heading: '1. Tracciabilità di filiera ISO 22005 & Passaporti Digitali',
+        roleFocus: 'Produzione & Magazzino',
+        content:
+          'Ogni prodotto venduto al tavolo o scambiato in rete (vino, olio, formaggi, miele) deve avere un codice lotto univoco collegato a particella agricola, data di lavorazione e scambi L.A.R. Questo alimenta automaticamente sia il Passaporto Digitale per l’ospite che il Registro Prevalenza Regionale L.R. 4/2009.',
+      },
+      {
+        heading: '2. Turismo Sostenibile ISO 21401 & Economia Circolare',
+        roleFocus: 'Titolare & Staff',
+        content:
+          'I conferimenti di vinacce, oli esausti (CER 20 01 25), siero di caseificio e scarti verdi vanno registrati con il relativo codice CER nella pagina Scambi, Magazzino & Filiera: la riduzione di CO₂ e il riuso inter-podere dimostrano la conformità ai requisiti § 6.1 e § 7.4 della norma ISO 21401.',
+      },
+      {
+        heading: '3. Supervisione umana Art. 109 TULPS (Alloggiati Web) & ISTAT Ross 1000',
+        roleFocus: 'Titolare Agriturismo',
+        content:
+          'Le generalità degli ospiti devono essere trasmesse entro 24 ore dall’arrivo (o entro 6 ore per soggiorni di 1 sola notte). La piattaforma genera i file .txt (Alloggiati Web) e .xml (Ross 1000), ma il Titolare è responsabile della verifica umana prima dell’invio sui portali istituzionali.',
+      },
     ],
     fallbackQuiz: [
       {
@@ -1053,11 +1379,31 @@ export const ACADEMY_COURSES: AcademyCourse[] = [
     title: 'Direttiva NIS2, Continuità Offline & Protezione Accessi RBAC',
     durationMinutes: 7,
     summary:
-      'Buone pratiche di resilienza digitale in agriturismo: separazione dei ruoli, gestione password e continuità operativa senza rete.',
+      'Buone pratiche di resilienza digitale in agriturismo secondo D.Lgs. 138/2024: separazione dei ruoli, backup 3-2-1, MFA e gestione incidenti CSIRT.',
     keyPoints: [
       'Non condividere mai credenziali da Titolare o Admin con collaboratori stagionali.',
       'In caso di assenza rete, usare la coda locale lar-sync-queue senza esportare file su chat pubbliche.',
       'Conservare i documenti ospiti solo per il tempo strettamente necessario alla registrazione Questura.',
+    ],
+    manualSections: [
+      {
+        heading: '1. Privilegio minimo (RBAC) e Autenticazione MFA a 2 Fattori',
+        roleFocus: 'Tutto lo Staff & Titolari',
+        content:
+          'Ogni operatore accede con la propria email/password personale (Firebase Auth + TOTP MFA per ruoli amministrativi). Il profilo Staff collabora su turni, bandi, energia e filiera senza accedere a fatturati privati, quote consortili né ai tracciati anagrafici Questura del Titolare.',
+      },
+      {
+        heading: '2. Regola Backup 3-2-1 & Continuità Offline in campo',
+        roleFocus: 'Titolare & Admin',
+        content:
+          'Mantenere sempre 3 copie dei dati critici (fatture, registri cantina, tracciati), su 2 supporti diversi e 1 copia scollegata/offline contro ransomware. Durante i cali di rete in vigna, continuare a registrare su L.A.R.: la coda locale sincronizza in sicurezza al rientro della connessione.',
+      },
+      {
+        heading: '3. Risposta rapida ad anomalie e scadenze CSIRT (24h / 72h)',
+        roleFocus: 'Admin & Referente Sicurezza',
+        content:
+          'In caso di email di phishing su PEC aziendale, blocco sospetto del router Wi-Fi Workation o tentativi anomali sul gateway smart-lock, isolare il dispositivo dalla rete ospiti e segnalare immediatamente all’Amministratore di Rete per rispettare le finestre di pre-allerta CSIRT Italia (24h/72h) previste dal D.Lgs. 138/2024.',
+      },
     ],
     fallbackQuiz: [
       {
@@ -1580,6 +1926,42 @@ export const INITIAL_DAMAGE_PHOTOS: DamagePhotoRecord[] = [
   },
 ];
 
+export const INITIAL_ADOPTABLE_PROJECTS: AdoptableProject[] = [
+  {
+    id: 'PRJ-FIL-01',
+    kind: 'Filare',
+    agriturismoId: 'agri-podere-sg',
+    agriturismoName: 'Podere San Giorgio',
+    title: 'Filare storico di Pignoletto sui lieviti (Biologico ICEA)',
+    annualContributionEur: 90,
+    rewardIncluded: '6 bottiglie della vendemmia + targa nominativa tra i filari',
+    availableUnits: 14,
+    description: 'Sostieni la viticoltura a inerbimento spontaneo senza diserbo chimico nella pianura bolognese.',
+  },
+  {
+    id: 'PRJ-ALV-02',
+    kind: 'Alveare',
+    agriturismoId: 'agri-podere-sg',
+    agriturismoName: 'Podere San Giorgio',
+    title: 'Arnia di api ligustiche in siepe di tiglio & biancospino',
+    annualContributionEur: 120,
+    rewardIncluded: '6 vasetti di miele crudo millefiori/tiglio + visita didattica in apiario',
+    availableUnits: 8,
+    description: 'Tutela gli impollinatori locali e ricevi il raccolto smielato a freddo della stagione.',
+  },
+  {
+    id: 'PRJ-ALB-03',
+    kind: 'Albero',
+    agriturismoId: 'agri-vigne-antiche',
+    agriturismoName: 'Cascina delle Vigne Antiche',
+    title: 'Ulivo secolare cultivar Nostrana di Brisighella DOP',
+    annualContributionEur: 75,
+    rewardIncluded: '4 bottiglie olio nuovo DOP molito a freddo + certificato di adozione',
+    availableUnits: 18,
+    description: 'Adotta un ulivo terrazzato sui calanchi romagnoli con raccolta manuale autunnale.',
+  },
+];
+
 export const INITIAL_APP_STATE: LarAppState = {
   agriturismi: INITIAL_AGRITURISMI,
   bookings: INITIAL_BOOKINGS,
@@ -1779,10 +2161,10 @@ export const INITIAL_APP_STATE: LarAppState = {
     {
       id: 'NIS2-21C',
       articleRef: 'Art. 21(2)(c)',
-      domain: 'Continuità Operativa & Backup Offline',
+      domain: 'Continuità Operativa & Backup Offline 3-2-1',
       requirement:
-        'Continuità accoglienza/HACCP in assenza di connettività tramite coda locale lar-sync-queue e backup cifrati.',
-      evidenceHint: 'Test mensile modalità Offline Campagna/Cantina superato.',
+        'Strategia backup 3-2-1 con copia scollegata anti-ransomware e continuità accoglienza/HACCP via coda lar-sync-queue.',
+      evidenceHint: 'Test mensile di ripristino backup offline e modalità Campagna/Cantina superato.',
       status: 'conforme',
     },
     {
@@ -1790,37 +2172,74 @@ export const INITIAL_APP_STATE: LarAppState = {
       articleRef: 'Art. 21(2)(d)',
       domain: 'Sicurezza della Supply Chain ICT',
       requirement:
-        'Valutazione periodica dei fornitori terzi (Alloggiati/ISTAT cloud, smart-lock, telemetria FV, PEC).',
-      evidenceHint: 'Registro fornitori ICT con verifica certificazioni ISO 27001 e SLA.',
+        'Valutazione periodica dei fornitori terzi (Alloggiati/ISTAT cloud, smart-lock, telemetria FV, PEC) con clausole SLA.',
+      evidenceHint: 'Registro fornitori ICT con verifica certificazioni ISO 27001 e contatti incident response.',
       status: 'parziale',
       notes: 'In attesa conferma audit MFA dal fornitore gateway smart-lock.',
     },
     {
       id: 'NIS2-21E',
-      articleRef: 'Art. 21(2)(e)-(f)',
+      articleRef: 'Art. 21(2)(e)',
+      domain: 'Segmentazione Rete Wi-Fi Ospiti vs Gestionale',
+      requirement:
+        'Separazione fisica o VLAN dedicata tra rete Wi-Fi per ospiti/Workation e dispositivi gestionali, POS e celle HACCP.',
+      evidenceHint: 'Configurazione router con SSID ospiti isolato (Client Isolation attiva).',
+      status: 'conforme',
+    },
+    {
+      id: 'NIS2-21F',
+      articleRef: 'Art. 21(2)(f)',
       domain: 'Gestione Vulnerabilità & Patching',
       requirement:
-        'Aggiornamento firmware access-point Wi-Fi Workation e verifica mensile della postura applicativa.',
-      evidenceHint: 'Log aggiornamenti trimestrali router vigna e postazioni smart working.',
+        'Aggiornamento automatico firmware router, access-point Workation, serrature smart-lock e browser di reception.',
+      evidenceHint: 'Log trimestrale verifica firmware e patch critiche applicate entro 7 giorni.',
       status: 'conforme',
     },
     {
       id: 'NIS2-21G',
       articleRef: 'Art. 21(2)(g)',
-      domain: 'Igiene Informatica & Formazione Staff',
+      domain: 'Igiene Informatica & Formazione Anti-Phishing',
       requirement:
-        'Formazione anti-phishing e uso corretto dei profili RBAC in Academy Interna per titolari e collaboratori.',
-      evidenceHint: 'Completamento modulo Academy "Sicurezza RBAC & NIS2".',
+        'Formazione periodica di titolari e collaboratori su phishing PEC/booking falsi, gestione allegati e profili RBAC.',
+      evidenceHint: 'Completamento modulo Academy "Direttiva NIS2 & Protezione Accessi".',
       status: 'parziale',
       notes: '2 collaboratori stagionali devono completare il quiz.',
     },
     {
       id: 'NIS2-21H',
-      articleRef: 'Art. 21(2)(h)-(j)',
-      domain: 'Crittografia E2E & Controllo Accessi MFA',
+      articleRef: 'Art. 21(2)(h)',
+      domain: 'Crittografia & Protezione Documenti Sensibili',
       requirement:
-        'Cifratura AES-GCM 256-bit per listini/contratti riservati, separazione ruoli RBAC e autenticazione robusta.',
-      evidenceHint: 'Archivio cifrato AES-GCM 256-bit e Secure Vault per il direttivo.',
+        'Cifratura dei dati in transito (TLS 1.3) e cifratura AES-GCM 256-bit per contratti, listini B2B e documenti anagrafici.',
+      evidenceHint: 'Archivio cifrato e Secure Vault attivi lato amministrazione consortile.',
+      status: 'conforme',
+    },
+    {
+      id: 'NIS2-21I',
+      articleRef: 'Art. 21(2)(i)',
+      domain: 'Controllo Accessi RBAC & Protezione Fisica Locale',
+      requirement:
+        'Separazione rigorosa account per ruolo (nessuna password condivisa) e custodia fisica di router, NAS e chiavi di backup.',
+      evidenceHint: 'Locale tecnico chiuso a chiave in reception e revisione trimestrale utenze attive.',
+      status: 'conforme',
+    },
+    {
+      id: 'NIS2-21J',
+      articleRef: 'Art. 21(2)(j)',
+      domain: 'Autenticazione a 2 Fattori (MFA) Obbligatoria',
+      requirement:
+        'MFA TOTP attiva per tutti gli account Admin/Titolari, caselle PEC aziendali, home banking e portale Alloggiati Web.',
+      evidenceHint: 'Verifica stato TOTP nel pannello Sicurezza & 2FA e screenshot impostazioni PEC.',
+      status: 'parziale',
+      notes: 'Estendere verifica MFA anche alle caselle PEC secondarie dei soci.',
+    },
+    {
+      id: 'NIS2-21K',
+      articleRef: 'Art. 23 · D.Lgs. 138/2024',
+      domain: 'Retention Minima Dati Ospiti & Audit Log',
+      requirement:
+        'Eliminazione o mascheramento automatico dei numeri documento ospiti dopo la trasmissione Questura e tracciamento accessi falliti.',
+      evidenceHint: 'Controllo mensile log accessi Auth e pulizia documenti check-in evasi.',
       status: 'conforme',
     },
   ],
@@ -1952,6 +2371,9 @@ export const INITIAL_APP_STATE: LarAppState = {
       updatedBy: 'Elena Barbieri',
     },
   ],
+  grants: ACTIVE_GRANTS.map((g) => ({ ...g, published: true })),
+  adoptableProjects: INITIAL_ADOPTABLE_PROJECTS,
+  farmEvents: FARM_EVENTS,
   legalLastCheckedAt: '2026-12-10T12:00:00Z',
   nis2LastRuleCheckAt: '2026-12-10T12:00:00Z',
   nis2RuleCheckSummary:

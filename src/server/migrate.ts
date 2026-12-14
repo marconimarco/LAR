@@ -2,7 +2,7 @@ import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { INITIAL_AGRITURISMI, INITIAL_BOOKINGS, MENU_DISHES } from '../data/seedData.ts';
+import { INITIAL_AGRITURISMI, INITIAL_APP_STATE, INITIAL_BOOKINGS, MENU_DISHES } from '../data/seedData.ts';
 import { getDbPool, isDatabaseConfigured, verifyDatabaseConnection } from './db.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -33,50 +33,53 @@ export async function runMigrationsAndSeed(): Promise<{
   const countRes = await pool.query<{ total: string }>('SELECT COUNT(*)::text AS total FROM structures');
   const existingCount = Number(countRes.rows[0]?.total ?? 0);
 
-  if (existingCount === 0) {
-    const slugToUuid = new Map<string, string>();
-    for (const agri of INITIAL_AGRITURISMI) {
-      const inserted = await pool.query<{ id: string }>(
-        `INSERT INTO structures (
-          slug, name, province, address, municipality, owner_name, status,
-          rooms_total, rooms_occupied, annual_fee_eur, fee_paid, monthly_revenue_eur,
-          price_per_night_eur, certifications, specialties, experiences, allergen_options,
-          ebike_charging, luggage_transfer_hub, workation_json, description, rag_notes, image_url
-        )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20::jsonb, $21, $22, $23)
-        ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name
-        RETURNING id`,
-        [
-          agri.id,
-          agri.name,
-          agri.province,
-          agri.municipality,
-          agri.municipality,
-          agri.ownerName,
-          agri.status,
-          agri.roomsTotal,
-          agri.roomsOccupied,
-          agri.annualFeeEur,
-          agri.feePaid,
-          agri.monthlyRevenueEur,
-          agri.pricePerNightEur,
-          agri.certifications,
-          agri.specialties,
-          agri.experiences,
-          agri.allergenOptions,
-          agri.ebikeCharging,
-          agri.luggageTransferHub,
-          JSON.stringify(agri.workation),
-          agri.description,
-          agri.ragNotes ?? '',
-          agri.imageUrl,
-        ]
-      );
-      if (inserted.rows[0]?.id) {
-        slugToUuid.set(agri.id, inserted.rows[0].id);
-        seededStructures += 1;
-      }
+  const slugToUuid = new Map<string, string>();
+  for (const agri of INITIAL_AGRITURISMI) {
+    const inserted = await pool.query<{ id: string }>(
+      `INSERT INTO structures (
+        slug, name, region, province, address, municipality, owner_name, status,
+        rooms_total, rooms_occupied, annual_fee_eur, fee_paid, monthly_revenue_eur,
+        price_per_night_eur, certifications, specialties, experiences, allergen_options,
+        ebike_charging, luggage_transfer_hub, workation_json, description, rag_notes, image_url
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21::jsonb, $22, $23, $24)
+      ON CONFLICT (slug) DO UPDATE SET
+        region = COALESCE(NULLIF(structures.region, ''), EXCLUDED.region)
+      RETURNING id`,
+      [
+        agri.id,
+        agri.name,
+        agri.region ?? '',
+        agri.province,
+        agri.municipality,
+        agri.municipality,
+        agri.ownerName,
+        agri.status,
+        agri.roomsTotal,
+        agri.roomsOccupied,
+        agri.annualFeeEur,
+        agri.feePaid,
+        agri.monthlyRevenueEur,
+        agri.pricePerNightEur,
+        agri.certifications,
+        agri.specialties,
+        agri.experiences,
+        agri.allergenOptions,
+        agri.ebikeCharging,
+        agri.luggageTransferHub,
+        JSON.stringify(agri.workation),
+        agri.description,
+        agri.ragNotes ?? '',
+        agri.imageUrl,
+      ]
+    );
+    if (inserted.rows[0]?.id) {
+      slugToUuid.set(agri.id, inserted.rows[0].id);
+      if (existingCount === 0) seededStructures += 1;
     }
+  }
+
+  if (existingCount === 0) {
 
     for (const dish of MENU_DISHES) {
       const structureUuid = slugToUuid.get(dish.agriturismoId);
@@ -106,11 +109,11 @@ export async function runMigrationsAndSeed(): Promise<{
       if (!structureUuid) continue;
       await pool.query(
         `INSERT INTO reservations (
-          external_code, structure_id, kind, guest_name, guest_email,
+          external_code, structure_id, kind, guest_name, guest_email, guest_phone,
           check_in, check_out, guests_count, experience_selected, total_eur,
           check_in_status, status
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
         ON CONFLICT (external_code) DO NOTHING`,
         [
           booking.id,
@@ -118,6 +121,7 @@ export async function runMigrationsAndSeed(): Promise<{
           booking.kind,
           booking.guestName,
           booking.guestEmail,
+          booking.guestPhone ?? null,
           booking.checkIn,
           booking.checkOut,
           booking.guestsCount,
@@ -125,6 +129,29 @@ export async function runMigrationsAndSeed(): Promise<{
           booking.totalEur,
           booking.checkInStatus ?? 'non_richiesto',
           booking.status,
+        ]
+      );
+    }
+  }
+
+  const docsCountRes = await pool.query<{ total: string }>('SELECT COUNT(*)::text AS total FROM copilot_docs');
+  const existingDocsCount = Number(docsCountRes.rows[0]?.total ?? 0);
+  if (existingDocsCount === 0) {
+    for (const doc of INITIAL_APP_STATE.copilotDocs) {
+      await pool.query(
+        `INSERT INTO copilot_docs (
+          external_id, topic_type, target_name, title, content, updated_by, updated_at
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz)
+        ON CONFLICT (external_id) DO NOTHING`,
+        [
+          doc.id,
+          doc.topicType,
+          doc.targetName,
+          doc.title,
+          doc.content,
+          doc.updatedBy,
+          doc.updatedAt,
         ]
       );
     }

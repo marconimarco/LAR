@@ -13,6 +13,7 @@ import {
   saveSimulatedOffline,
 } from '../services/storageService';
 import type {
+  AdoptableProject,
   AdoptionKind,
   Agriturismo,
   AgriturismoStatus,
@@ -29,14 +30,17 @@ import type {
   CopilotKnowledgeDoc,
   DamagePhotoRecord,
   DemoProfile,
+  EmiliaProvince,
   EncryptedDocCategory,
   EncryptedVaultDocument,
   EnergyReading,
   EquipmentBooking,
   ExchangeStatus,
+  FarmEvent,
   FieldLogCategory,
   FieldLogEntry,
   GiftCard,
+  GrantOpportunity,
   IctSupplierRecord,
   IctSupplierStatus,
   InstitutionalGuestRecord,
@@ -76,11 +80,13 @@ interface NewBookingInput {
   agriturismoId: string;
   guestName: string;
   guestEmail: string;
+  guestPhone?: string;
   checkIn: string;
   checkOut: string;
   guestsCount: number;
   experienceSelected: string;
   useFidelityCashback?: boolean;
+  initialStatus?: BookingStatus;
 }
 
 interface NewFieldLogInput {
@@ -89,6 +95,7 @@ interface NewFieldLogInput {
   title: string;
   quantityLabel: string;
   notes: string;
+  scheduledDate?: string;
 }
 
 interface NewExchangeInput {
@@ -102,6 +109,7 @@ interface NewExchangeInput {
 
 interface NewAgriturismoInput {
   name: string;
+  region?: string;
   province: Agriturismo['province'];
   municipality: string;
   ownerName: string;
@@ -125,6 +133,40 @@ interface NewAdoptionInput {
   agriturismoId: string;
   adopterName: string;
   dedication: string;
+  annualContributionEur?: number;
+  rewardIncluded?: string;
+}
+
+interface NewAdoptableProjectInput {
+  kind: AdoptionKind;
+  agriturismoId: string;
+  title: string;
+  annualContributionEur: number;
+  rewardIncluded: string;
+  availableUnits: number;
+  description: string;
+}
+
+interface NewFarmEventInput {
+  agriturismoId: string;
+  title: string;
+  dateLabel: string;
+  category: FarmEvent['category'];
+  seatsLeft: number;
+  priceEur: number;
+}
+
+interface NewGrantInput {
+  code: string;
+  program: string;
+  title: string;
+  focusArea: GrantOpportunity['focusArea'];
+  aidIntensityPct: number;
+  maxGrantEur: number;
+  deadlineLabel: string;
+  eligibleProvinces: EmiliaProvince[];
+  summary: string;
+  staffNote?: string;
 }
 
 interface NewLuggageTransferInput {
@@ -150,6 +192,7 @@ interface NewInstitutionalRecordInput {
   gender: 'M' | 'F';
   birthDate: string;
   birthPlace: string;
+  residence?: string;
   citizenship: string;
   documentType: 'IDENT' | 'PASSP' | 'PATEN';
   documentNumber: string;
@@ -329,6 +372,7 @@ interface LarContextValue {
   issueGiftCard: (input: NewGiftCardInput) => GiftCard;
   redeemGiftCardToFidelity: (code: string) => { ok: boolean; message: string };
   addFieldLog: (input: NewFieldLogInput) => FieldLogEntry;
+  toggleFieldLogCompletion: (logId: string) => void;
   createExchange: (input: NewExchangeInput) => NetworkExchange;
   advanceExchangeStatus: (exchangeId: string, status: ExchangeStatus) => void;
   updateAgriturismoStatus: (agriturismoId: string, status: AgriturismoStatus, feePaid?: boolean) => void;
@@ -360,6 +404,10 @@ interface LarContextValue {
   ) => void;
   addEnergyReading: (input: NewEnergyReadingInput) => EnergyReading;
   saveGrantDossier: (input: NewGrantDossierInput) => SavedGrantDossier;
+  addGrantOpportunity: (input: NewGrantInput) => GrantOpportunity;
+  toggleGrantPublished: (grantId: string) => void;
+  addAdoptableProject: (input: NewAdoptableProjectInput) => AdoptableProject;
+  addFarmEvent: (input: NewFarmEventInput) => FarmEvent;
   addDamagePhotoRecord: (input: NewDamagePhotoInput) => DamagePhotoRecord;
   addSurplusListing: (input: NewSurplusListingInput) => SurplusUrgencyListing;
   updateSurplusStatus: (
@@ -443,6 +491,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         Array<{
           id: string;
           name: string;
+          region?: string;
           province: Agriturismo['province'];
           municipality: string;
           ownerName: string;
@@ -471,6 +520,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (!remote) return existing;
           return {
             ...existing,
+            region: remote.region || existing.region,
             status: remote.status || existing.status,
             description: remote.description || existing.description,
             ragNotes: remote.ragNotes ?? existing.ragNotes,
@@ -495,6 +545,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             merged.push({
               id: remote.id,
               name: remote.name,
+              region: remote.region,
               province: remote.province,
               municipality: remote.municipality,
               ownerName: remote.ownerName || 'Associato L.A.R.',
@@ -529,6 +580,20 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         return { ...prev, agriturismi: merged };
       });
+
+      const docsRes = await publicFetchJson<CopilotKnowledgeDoc[]>('/api/public/copilot-docs');
+      if (!cancelled && docsRes.ok && Array.isArray(docsRes.data) && docsRes.data.length > 0) {
+        setAppState((prev) => {
+          const remoteIds = new Set(docsRes.data!.map((d) => d.id));
+          const localOnly = prev.copilotDocs.filter(
+            (localDoc) => !remoteIds.has(localDoc.id) && !localDoc.id.startsWith('DOC-COP-0')
+          );
+          return {
+            ...prev,
+            copilotDocs: [...localOnly, ...docsRes.data!],
+          };
+        });
+      }
     })();
     return () => {
       cancelled = true;
@@ -799,11 +864,12 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         agriturismoName: structureName,
         guestName: input.guestName,
         guestEmail: input.guestEmail,
+        guestPhone: input.guestPhone?.trim() || undefined,
         checkIn: input.checkIn,
         checkOut: kind === 'tavolo' ? input.checkIn : input.checkOut,
         guestsCount: input.guestsCount,
         experienceSelected: input.experienceSelected,
-        status: 'in_attesa',
+        status: input.initialStatus ?? 'in_attesa',
         checkInStatus: 'non_richiesto',
         totalEur: finalTotal,
         cashbackUsedEur: cashbackUsed > 0 ? cashbackUsed : undefined,
@@ -860,6 +926,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             kind,
             guestName: input.guestName,
             guestEmail: input.guestEmail,
+            guestPhone: input.guestPhone?.trim() || null,
             checkIn: input.checkIn,
             checkOut: kind === 'tavolo' ? input.checkIn : input.checkOut,
             guestsCount: input.guestsCount,
@@ -1034,13 +1101,15 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const createAdoption = useCallback(
     (input: NewAdoptionInput): UserAdoption => {
       const structure = appState.agriturismi.find((a) => a.id === input.agriturismoId);
-      const contribution = input.kind === 'Alveare' ? 120 : input.kind === 'Filare' ? 90 : 75;
+      const defaultContribution = input.kind === 'Alveare' ? 120 : input.kind === 'Filare' ? 90 : 75;
+      const contribution = input.annualContributionEur ?? defaultContribution;
       const reward =
-        input.kind === 'Alveare'
+        input.rewardIncluded ??
+        (input.kind === 'Alveare'
           ? '6 vasetti di miele millefiori + visita apiario'
           : input.kind === 'Filare'
             ? '6 bottiglie della vendemmia + targa in vigna'
-            : '4 bottiglie olio nuovo / frutti di stagione + certificato';
+            : '4 bottiglie olio nuovo / frutti di stagione + certificato');
       const cashbackEarned = Number((contribution * 0.05).toFixed(2));
 
       const adoption: UserAdoption = {
@@ -1223,6 +1292,8 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         title: input.title,
         quantityLabel: input.quantityLabel,
         notes: input.notes,
+        scheduledDate: input.scheduledDate || new Date().toISOString().slice(0, 10),
+        completed: false,
         timestamp: new Date().toISOString(),
         synced: isOnline,
       };
@@ -1243,6 +1314,15 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     [activeProfile.fullName, activeProfile.role, appState.agriturismi, enqueueSyncOperation, isOnline]
   );
+
+  const toggleFieldLogCompletion = useCallback((logId: string) => {
+    setAppState((prev) => ({
+      ...prev,
+      fieldLogs: prev.fieldLogs.map((l) =>
+        l.id === logId ? { ...l, completed: !l.completed } : l
+      ),
+    }));
+  }, []);
 
   const createExchange = useCallback(
     (input: NewExchangeInput): NetworkExchange => {
@@ -1371,6 +1451,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const newStructure: Agriturismo = {
         id: `agri-${Date.now().toString(36)}`,
         name: input.name,
+        region: input.region,
         province: input.province,
         municipality: input.municipality,
         ownerName: input.ownerName,
@@ -1380,7 +1461,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         annualFeeEur: input.annualFeeEur,
         feePaid: true,
         monthlyRevenueEur: 0,
-        certifications: ['Aderente L.A.R. Emilia-Romagna'],
+        certifications: [`Aderente L.A.R. ${input.region || 'Italia'}`],
         specialties: ['Produzione agricola territoriale'],
         experiences: ['Accoglienza rurale e degustazione'],
         allergenOptions: ['Su richiesta in struttura'],
@@ -1415,10 +1496,14 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       pushRemoteMutation('/api/structures', 'POST', {
         name: input.name,
+        region: input.region,
         province: input.province,
         address: input.municipality,
+        ownerName: input.ownerName,
         roomsTotal: input.roomsTotal,
         annualFeeEur: input.annualFeeEur,
+        pricePerNightEur: input.pricePerNightEur,
+        description: input.description,
       });
     },
     [activeProfile.fullName, enqueueSyncOperation, isOnline, pushRemoteMutation]
@@ -1446,6 +1531,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         gender: input.gender,
         birthDate: input.birthDate,
         birthPlace: input.birthPlace.trim().toUpperCase(),
+        residence: (input.residence || input.birthPlace).trim().toUpperCase(),
         citizenship: input.citizenship.trim().toUpperCase(),
         documentType: input.documentType,
         documentNumber: input.documentNumber.trim().toUpperCase(),
@@ -2333,7 +2419,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       content: string;
     }): CopilotKnowledgeDoc => {
       const doc: CopilotKnowledgeDoc = {
-        id: `DOC-COP-${Math.floor(100 + Math.random() * 899)}`,
+        id: `DOC-COP-${Date.now().toString(36).toUpperCase()}`,
         topicType: input.topicType,
         targetName: input.targetName.trim(),
         title: input.title.trim(),
@@ -2345,17 +2431,113 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...prev,
         copilotDocs: [doc, ...prev.copilotDocs],
       }));
+      if (isOnline && user) {
+        void apiFetchJson('/api/copilot-docs', {
+          method: 'POST',
+          body: JSON.stringify({
+            externalId: doc.id,
+            topicType: doc.topicType,
+            targetName: doc.targetName,
+            title: doc.title,
+            content: doc.content,
+          }),
+        });
+      }
       return doc;
     },
-    [activeProfile.fullName]
+    [activeProfile.fullName, isOnline, user]
   );
 
-  const deleteCopilotDoc = useCallback((docId: string) => {
+  const deleteCopilotDoc = useCallback(
+    (docId: string) => {
+      setAppState((prev) => ({
+        ...prev,
+        copilotDocs: prev.copilotDocs.filter((d) => d.id !== docId),
+      }));
+      if (isOnline && user) {
+        void apiFetchJson(`/api/copilot-docs/${encodeURIComponent(docId)}`, {
+          method: 'DELETE',
+        });
+      }
+    },
+    [isOnline, user]
+  );
+
+  const addGrantOpportunity = useCallback((input: NewGrantInput): GrantOpportunity => {
+    const grant: GrantOpportunity = {
+      id: `BND-${Date.now().toString(36).toUpperCase()}`,
+      code: input.code.trim(),
+      program: input.program.trim(),
+      title: input.title.trim(),
+      focusArea: input.focusArea,
+      aidIntensityPct: input.aidIntensityPct,
+      maxGrantEur: input.maxGrantEur,
+      deadlineLabel: input.deadlineLabel.trim(),
+      eligibleProvinces: input.eligibleProvinces.length > 0 ? input.eligibleProvinces : ['BO'],
+      summary: input.summary.trim(),
+      published: true,
+      staffNote: input.staffNote?.trim() || undefined,
+    };
     setAppState((prev) => ({
       ...prev,
-      copilotDocs: prev.copilotDocs.filter((d) => d.id !== docId),
+      grants: [grant, ...prev.grants],
+    }));
+    return grant;
+  }, []);
+
+  const toggleGrantPublished = useCallback((grantId: string) => {
+    setAppState((prev) => ({
+      ...prev,
+      grants: prev.grants.map((g) =>
+        g.id === grantId ? { ...g, published: g.published === false } : g
+      ),
     }));
   }, []);
+
+  const addAdoptableProject = useCallback(
+    (input: NewAdoptableProjectInput): AdoptableProject => {
+      const structure = appState.agriturismi.find((a) => a.id === input.agriturismoId);
+      const project: AdoptableProject = {
+        id: `PRJ-${Date.now().toString(36).toUpperCase()}`,
+        kind: input.kind,
+        agriturismoId: input.agriturismoId,
+        agriturismoName: structure?.name ?? 'Podere San Giorgio',
+        title: input.title.trim(),
+        annualContributionEur: input.annualContributionEur,
+        rewardIncluded: input.rewardIncluded.trim(),
+        availableUnits: input.availableUnits,
+        description: input.description.trim(),
+      };
+      setAppState((prev) => ({
+        ...prev,
+        adoptableProjects: [project, ...prev.adoptableProjects],
+      }));
+      return project;
+    },
+    [appState.agriturismi]
+  );
+
+  const addFarmEvent = useCallback(
+    (input: NewFarmEventInput): FarmEvent => {
+      const structure = appState.agriturismi.find((a) => a.id === input.agriturismoId);
+      const evt: FarmEvent = {
+        id: `EVT-${Date.now().toString(36).toUpperCase()}`,
+        agriturismoId: input.agriturismoId,
+        agriturismoName: structure?.name ?? 'Podere San Giorgio',
+        title: input.title.trim(),
+        dateLabel: input.dateLabel.trim(),
+        category: input.category,
+        seatsLeft: input.seatsLeft,
+        priceEur: input.priceEur,
+      };
+      setAppState((prev) => ({
+        ...prev,
+        farmEvents: [evt, ...prev.farmEvents],
+      }));
+      return evt;
+    },
+    [appState.agriturismi]
+  );
 
   const upsertLegalSection = useCallback(
     (input: {
@@ -2474,6 +2656,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       issueGiftCard,
       redeemGiftCardToFidelity,
       addFieldLog,
+      toggleFieldLogCompletion,
       createExchange,
       advanceExchangeStatus,
       updateAgriturismoStatus,
@@ -2491,6 +2674,10 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updateCircularEntryStatus,
       addEnergyReading,
       saveGrantDossier,
+      addGrantOpportunity,
+      toggleGrantPublished,
+      addAdoptableProject,
+      addFarmEvent,
       addDamagePhotoRecord,
       addSurplusListing,
       updateSurplusStatus,
@@ -2544,6 +2731,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       issueGiftCard,
       redeemGiftCardToFidelity,
       addFieldLog,
+      toggleFieldLogCompletion,
       createExchange,
       advanceExchangeStatus,
       updateAgriturismoStatus,
@@ -2561,6 +2749,10 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updateCircularEntryStatus,
       addEnergyReading,
       saveGrantDossier,
+      addGrantOpportunity,
+      toggleGrantPublished,
+      addAdoptableProject,
+      addFarmEvent,
       addDamagePhotoRecord,
       addSurplusListing,
       updateSurplusStatus,

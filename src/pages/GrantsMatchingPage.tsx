@@ -1,21 +1,34 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
   BookmarkCheck,
   CheckCircle2,
   Coins,
+  Eye,
+  EyeOff,
   Landmark,
+  Plus,
   Search,
   Sparkles,
 } from 'lucide-react';
 import { AISupervisionPanel } from '../components/ai/AISupervisionPanel';
 import { useLar } from '../context/LarContext';
-import { ACTIVE_GRANTS } from '../data/seedData';
 import { callAI } from '../services/aiService';
-import type { GrantMatchResult } from '../types/lar';
+import type { EmiliaProvince, GrantMatchResult, GrantOpportunity } from '../types/lar';
+
+const PROVINCES: EmiliaProvince[] = ['BO', 'MO', 'FE', 'RA', 'PR', 'PC'];
 
 export const GrantsMatchingPage: React.FC = () => {
-  const { activeProfile, appState, isOnline, saveGrantDossier } = useLar();
+  const {
+    activeProfile,
+    appState,
+    isOnline,
+    saveGrantDossier,
+    addGrantOpportunity,
+    toggleGrantPublished,
+  } = useLar();
+
+  const canManageGrants = activeProfile.role === 'staff' || activeProfile.role === 'admin';
 
   const [selectedStructureId, setSelectedStructureId] = useState<string>(
     activeProfile.structureId ?? appState.agriturismi[0]?.id ?? 'agri-podere-sg'
@@ -30,19 +43,76 @@ export const GrantsMatchingPage: React.FC = () => {
   const [matches, setMatches] = useState<GrantMatchResult[] | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
+  // Modulo inserimento nuovo bando per Staff & Admin
+  const [showNewGrantForm, setShowNewGrantForm] = useState(false);
+  const [grantCode, setGrantCode] = useState('');
+  const [grantProgram, setGrantProgram] = useState('PR FESR Emilia-Romagna');
+  const [grantTitle, setGrantTitle] = useState('');
+  const [grantFocusArea, setGrantFocusArea] =
+    useState<GrantOpportunity['focusArea']>('Energia & CER');
+  const [grantAidPct, setGrantAidPct] = useState<number>(50);
+  const [grantMaxEur, setGrantMaxEur] = useState<number>(80000);
+  const [grantDeadline, setGrantDeadline] = useState<string>('30 Settembre 2027');
+  const [grantSummary, setGrantSummary] = useState('');
+  const [grantStaffNote, setGrantStaffNote] = useState('');
+  const [grantProvinces, setGrantProvinces] = useState<EmiliaProvince[]>(PROVINCES);
+
   const selectedStructure =
     appState.agriturismi.find((a) => a.id === selectedStructureId) ?? appState.agriturismi[0];
 
-  const filteredCatalog = ACTIVE_GRANTS.filter((g) => {
+  const visibleCatalog = useMemo(() => {
+    return canManageGrants
+      ? appState.grants
+      : appState.grants.filter((g) => g.published !== false);
+  }, [appState.grants, canManageGrants]);
+
+  const publishedGrants = useMemo(
+    () => appState.grants.filter((g) => g.published !== false),
+    [appState.grants]
+  );
+
+  const filteredCatalog = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      g.title.toLowerCase().includes(q) ||
-      g.program.toLowerCase().includes(q) ||
-      g.focusArea.toLowerCase().includes(q) ||
-      g.summary.toLowerCase().includes(q)
+    if (!q) return visibleCatalog;
+    return visibleCatalog.filter(
+      (g) =>
+        g.title.toLowerCase().includes(q) ||
+        g.program.toLowerCase().includes(q) ||
+        g.focusArea.toLowerCase().includes(q) ||
+        g.summary.toLowerCase().includes(q)
     );
-  });
+  }, [searchQuery, visibleCatalog]);
+
+  const handleToggleProvince = (prov: EmiliaProvince) => {
+    setGrantProvinces((prev) =>
+      prev.includes(prov) ? (prev.length > 1 ? prev.filter((p) => p !== prov) : prev) : [...prev, prov]
+    );
+  };
+
+  const handleCreateGrant = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!canManageGrants || !grantCode.trim() || !grantTitle.trim() || !grantSummary.trim()) return;
+
+    const created = addGrantOpportunity({
+      code: grantCode.trim(),
+      program: grantProgram.trim() || 'Bando Regionale Emilia-Romagna',
+      title: grantTitle.trim(),
+      focusArea: grantFocusArea,
+      aidIntensityPct: grantAidPct,
+      maxGrantEur: grantMaxEur,
+      deadlineLabel: grantDeadline.trim(),
+      eligibleProvinces: grantProvinces,
+      summary: grantSummary.trim(),
+      staffNote: grantStaffNote.trim() || undefined,
+    });
+
+    setSavedNotice(`Bando "${created.title}" (${created.code}) aggiunto e pubblicato per i soci.`);
+    setGrantCode('');
+    setGrantTitle('');
+    setGrantSummary('');
+    setGrantStaffNote('');
+    setShowNewGrantForm(false);
+  };
 
   const handleRunAiMatching = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -50,44 +120,58 @@ export const GrantsMatchingPage: React.FC = () => {
     setAiNotice(null);
     setSavedNotice(null);
 
-    const fallbackMatches: GrantMatchResult[] = ACTIVE_GRANTS.map((grant) => {
-      const focusLower = investmentFocus.toLowerCase();
-      let score = 74;
-      if (grant.focusArea === 'Energia & CER' && (focusLower.includes('foto') || focusLower.includes('cer') || selectedStructure.ebikeCharging)) {
-        score = 94;
-      } else if (grant.focusArea === 'Enoturismo & Ospitalità' && (focusLower.includes('workation') || focusLower.includes('degust') || selectedStructure.workation.enabled)) {
-        score = 91;
-      } else if (grant.focusArea === 'Transizione Ecologica' && focusLower.includes('circol')) {
-        score = 88;
-      } else if (grant.focusArea === 'Qualità & Digitale') {
-        score = 84;
-      }
+    const targetPool = publishedGrants.length > 0 ? publishedGrants : appState.grants;
 
-      const grantAmount = Math.min(
-        grant.maxGrantEur,
-        Math.round(plannedBudgetEur * (grant.aidIntensityPct / 100))
-      );
+    const fallbackMatches: GrantMatchResult[] = targetPool
+      .map((grant) => {
+        const focusLower = investmentFocus.toLowerCase();
+        let score = 74;
+        if (
+          grant.focusArea === 'Energia & CER' &&
+          (focusLower.includes('foto') || focusLower.includes('cer') || selectedStructure.ebikeCharging)
+        ) {
+          score = 94;
+        } else if (
+          grant.focusArea === 'Enoturismo & Ospitalità' &&
+          (focusLower.includes('workation') ||
+            focusLower.includes('degust') ||
+            selectedStructure.workation.enabled)
+        ) {
+          score = 91;
+        } else if (grant.focusArea === 'Transizione Ecologica' && focusLower.includes('circol')) {
+          score = 88;
+        } else if (grant.focusArea === 'Qualità & Digitale') {
+          score = 84;
+        }
 
-      return {
-        grantId: grant.id,
-        grantTitle: grant.title,
-        compatibilityPct: score,
-        estimatedNonRepayableEur: grantAmount,
-        eligibilityReasons: [
-          `Sede operativa in provincia di ${selectedStructure.province} ammessa dal bando ${grant.code}.`,
-          `Coerenza con certificazioni attive (${selectedStructure.certifications.join(', ')}).`,
-        ],
-        missingRequirements: [
-          'Preventivi firmati da almeno 2 fornitori qualificati e relazione tecnica asseverata.',
-        ],
-        nextAction: `Avviare raccolta preventivi entro 15 giorni per la scadenza del ${grant.deadlineLabel}.`,
-      };
-    }).sort((a, b) => b.compatibilityPct - a.compatibilityPct);
+        const grantAmount = Math.min(
+          grant.maxGrantEur,
+          Math.round(plannedBudgetEur * (grant.aidIntensityPct / 100))
+        );
 
-    const grantsContext = ACTIVE_GRANTS.map(
-      (g) =>
-        `- ${g.id} (${g.code}): "${g.title}", area ${g.focusArea}, contributo ${g.aidIntensityPct}% fino a €${g.maxGrantEur}, scadenza ${g.deadlineLabel}.`
-    ).join('\n');
+        return {
+          grantId: grant.id,
+          grantTitle: grant.title,
+          compatibilityPct: score,
+          estimatedNonRepayableEur: grantAmount,
+          eligibilityReasons: [
+            `Sede operativa in provincia di ${selectedStructure.province} ammessa dal bando ${grant.code}.`,
+            `Coerenza con certificazioni attive (${selectedStructure.certifications.join(', ')}).`,
+          ],
+          missingRequirements: [
+            'Preventivi firmati da almeno 2 fornitori qualificati e relazione tecnica asseverata.',
+          ],
+          nextAction: `Avviare raccolta preventivi entro 15 giorni per la scadenza del ${grant.deadlineLabel}.`,
+        };
+      })
+      .sort((a, b) => b.compatibilityPct - a.compatibilityPct);
+
+    const grantsContext = targetPool
+      .map(
+        (g) =>
+          `- ${g.id} (${g.code}): "${g.title}", area ${g.focusArea}, contributo ${g.aidIntensityPct}% fino a €${g.maxGrantEur}, scadenza ${g.deadlineLabel}.`
+      )
+      .join('\n');
 
     const result = await callAI({
       prompt: `Valuta il matching bandi per l'agriturismo "${selectedStructure.name}" (${selectedStructure.municipality}, prov. ${selectedStructure.province}), ${selectedStructure.roomsTotal} camere, specialità: ${selectedStructure.specialties.join(', ')}, certificazioni: ${selectedStructure.certifications.join(', ')}, workation=${selectedStructure.workation.enabled}, colonnine e-bike=${selectedStructure.ebikeCharging}.
@@ -152,24 +236,194 @@ Restituisci ESCLUSIVAMENTE un array JSON valido di oggetti con schema:
             Motore Bandi &amp; Finanza Agevolata
           </h1>
           <p className="mt-1 text-sm text-[#596157]">
-            Ricerca e matching AI tra il profilo aziendale dell’agriturismo e i bandi PR FESR, PSR, transizione ecologica ed enoturismo.
+            Ricerca e matching AI tra il profilo aziendale dell’agriturismo e i bandi pubblicati da Staff e Amministrazione L.A.R.
           </p>
         </div>
 
-        <select
-          aria-label="Struttura per matching bandi"
-          value={selectedStructureId}
-          onChange={(e) => setSelectedStructureId(e.target.value)}
-          disabled={activeProfile.role === 'member' && Boolean(activeProfile.structureId)}
-          className="rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs font-medium text-[#1f261e] disabled:opacity-75"
-        >
-          {appState.agriturismi.map((agri) => (
-            <option key={agri.id} value={agri.id}>
-              {agri.name} ({agri.province})
-            </option>
-          ))}
-        </select>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Struttura per matching bandi"
+            value={selectedStructureId}
+            onChange={(e) => setSelectedStructureId(e.target.value)}
+            disabled={activeProfile.role === 'member' && Boolean(activeProfile.structureId)}
+            className="rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs font-medium text-[#1f261e] disabled:opacity-75"
+          >
+            {appState.agriturismi.map((agri) => (
+              <option key={agri.id} value={agri.id}>
+                {agri.name} ({agri.province})
+              </option>
+            ))}
+          </select>
+
+          {canManageGrants && (
+            <button
+              type="button"
+              onClick={() => setShowNewGrantForm((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#2e5a27] px-3.5 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] whitespace-nowrap shrink-0"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {showNewGrantForm ? 'Chiudi modulo bando' : 'Pubblica Nuovo Bando'}
+            </button>
+          )}
+        </div>
       </div>
+
+      {/* Form Creazione Nuovo Bando (Staff & Admin) */}
+      {canManageGrants && showNewGrantForm && (
+        <form
+          onSubmit={handleCreateGrant}
+          className="space-y-4 rounded-2xl border border-[#2e5a27]/40 bg-white p-6"
+        >
+          <div className="flex items-center justify-between border-b border-[#e4dfd5] pb-3">
+            <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
+              Inserisci nuovo bando nel catalogo L.A.R.
+            </h2>
+            <span className="text-xs text-[#596157]">Visibile subito ai soci nel matching AI</span>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label className="block text-xs font-medium text-[#1f261e]">Codice Bando</label>
+              <input
+                type="text"
+                required
+                value={grantCode}
+                onChange={(e) => setGrantCode(e.target.value)}
+                placeholder="Es. CSR-ER-SRD04-2027"
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 font-mono text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#1f261e]">Programma / Ente</label>
+              <input
+                type="text"
+                required
+                value={grantProgram}
+                onChange={(e) => setGrantProgram(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#1f261e]">Area Tematica</label>
+              <select
+                value={grantFocusArea}
+                onChange={(e) => setGrantFocusArea(e.target.value as GrantOpportunity['focusArea'])}
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-xs"
+              >
+                <option value="Energia & CER">Energia &amp; CER</option>
+                <option value="Enoturismo & Ospitalità">Enoturismo &amp; Ospitalità</option>
+                <option value="Transizione Ecologica">Transizione Ecologica</option>
+                <option value="Qualità & Digitale">Qualità &amp; Digitale</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#1f261e]">Titolo Bando</label>
+            <input
+              type="text"
+              required
+              value={grantTitle}
+              onChange={(e) => setGrantTitle(e.target.value)}
+              placeholder="Es. Contributo a fondo perduto per stazioni ricarica e-bike e ospitalità rurale"
+              className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label className="block text-xs font-medium text-[#1f261e]">Intensità Aiuto (%)</label>
+              <input
+                type="number"
+                min={5}
+                max={100}
+                required
+                value={grantAidPct}
+                onChange={(e) => setGrantAidPct(Number(e.target.value) || 0)}
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 font-mono text-xs tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#1f261e]">Massimale (€)</label>
+              <input
+                type="number"
+                min={1000}
+                step={500}
+                required
+                value={grantMaxEur}
+                onChange={(e) => setGrantMaxEur(Number(e.target.value) || 0)}
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 font-mono text-xs tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#1f261e]">Scadenza</label>
+              <input
+                type="text"
+                required
+                value={grantDeadline}
+                onChange={(e) => setGrantDeadline(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-xs"
+              />
+            </div>
+          </div>
+
+          <div>
+            <span className="block text-xs font-medium text-[#1f261e]">Province ammesse</span>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {PROVINCES.map((prov) => {
+                const selected = grantProvinces.includes(prov);
+                return (
+                  <button
+                    key={prov}
+                    type="button"
+                    onClick={() => handleToggleProvince(prov)}
+                    className={`rounded-lg px-2.5 py-1 font-mono text-xs font-medium ${
+                      selected
+                        ? 'bg-[#2e5a27] text-[#faf8f5]'
+                        : 'border border-[#e4dfd5] bg-[#faf8f5] text-[#596157]'
+                    }`}
+                  >
+                    {prov}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#1f261e]">Sintesi &amp; spese ammesse</label>
+            <textarea
+              rows={2}
+              required
+              value={grantSummary}
+              onChange={(e) => setGrantSummary(e.target.value)}
+              placeholder="Descrivi requisiti principali e interventi ammissibili..."
+              className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] p-3 text-xs"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#1f261e]">
+              Nota istruttoria Staff L.A.R. (opzionale)
+            </label>
+            <input
+              type="text"
+              value={grantStaffNote}
+              onChange={(e) => setGrantStaffNote(e.target.value)}
+              placeholder="Es. Richiede firma digitale legale rappresentante e 2 preventivi comparabili."
+              className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-xs"
+            />
+          </div>
+
+          <button
+            type="submit"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#2e5a27] px-5 py-2.5 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c]"
+          >
+            <Plus className="h-4 w-4" />
+            Salva e pubblica bando in rete
+          </button>
+        </form>
+      )}
 
       {/* Form Matching AI */}
       <form
@@ -200,7 +454,7 @@ Restituisci ESCLUSIVAMENTE un array JSON valido di oggetti con schema:
             required
             value={plannedBudgetEur}
             onChange={(e) => setPlannedBudgetEur(Number(e.target.value) || 0)}
-            className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 font-mono text-sm"
+            className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 font-mono text-sm tabular-nums"
           />
         </div>
 
@@ -208,7 +462,7 @@ Restituisci ESCLUSIVAMENTE un array JSON valido di oggetti con schema:
           <button
             type="submit"
             disabled={loadingAi}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#2e5a27] px-4 py-2.5 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#2e5a27] px-4 py-2.5 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] disabled:opacity-50 whitespace-nowrap"
           >
             <Sparkles className="h-4 w-4" />
             {loadingAi ? 'Matching AI...' : 'Calcola Matching Bandi AI'}
@@ -262,9 +516,9 @@ Restituisci ESCLUSIVAMENTE un array JSON valido di oggetti con schema:
                     </div>
                   </div>
 
-                  <div className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3 flex items-center justify-between text-xs">
+                  <div className="flex items-center justify-between rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3 text-xs">
                     <span className="text-[#596157]">Fondo perduto stimato</span>
-                    <span className="font-mono text-base font-semibold text-[#1f261e]">
+                    <span className="font-mono text-base font-semibold tabular-nums text-[#1f261e]">
                       € {item.estimatedNonRepayableEur.toLocaleString('it-IT')}
                     </span>
                   </div>
@@ -293,7 +547,7 @@ Restituisci ESCLUSIVAMENTE un array JSON valido di oggetti con schema:
                   <button
                     type="button"
                     onClick={() => handleSaveDossier(item)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#2e5a27] px-3.5 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c]"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#2e5a27] px-3.5 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] whitespace-nowrap shrink-0"
                   >
                     <BookmarkCheck className="h-3.5 w-3.5" />
                     Apri Fascicolo
@@ -317,7 +571,7 @@ Restituisci ESCLUSIVAMENTE un array JSON valido di oggetti con schema:
             <div className="flex items-center gap-2">
               <Landmark className="h-4 w-4 text-[#2e5a27]" />
               <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
-                Bandi Attivi PR FESR, PSR &amp; Transizione
+                Bandi L.A.R. ({filteredCatalog.length})
               </h2>
             </div>
             <div className="relative">
@@ -333,29 +587,75 @@ Restituisci ESCLUSIVAMENTE un array JSON valido di oggetti con schema:
           </div>
 
           <p className="rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-[11px] text-[#596157]">
-            <strong>Catalogo Dimostrativo Statico:</strong> i bandi elencati sono uno snapshot demo locale (nessun feed live OpenCoesione / Regione Emilia-Romagna). Verificare sempre scadenze e massimali sui portali ufficiali.
+            {canManageGrants
+              ? 'Gestione Staff/Admin: puoi aggiungere nuovi bandi regionali/nazionali e controllare la visibilità verso i soci agriturismi.'
+              : 'Catalogo bandi pubblicati da Staff/Admin L.A.R. Verificare sempre i bandi ufficiali su portali regionali o nazionali prima dell’invio.'}
           </p>
 
           <div className="space-y-3">
-            {filteredCatalog.map((grant) => (
-              <article
-                key={grant.id}
-                className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-4"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-mono font-semibold text-[#b85d3b]">{grant.code}</span>
-                  <span className="text-[#596157]">Scadenza: {grant.deadlineLabel}</span>
-                </div>
-                <h3 className="mt-1 font-serif text-base font-semibold text-[#1f261e]">
-                  {grant.title}
-                </h3>
-                <p className="mt-1 text-xs leading-relaxed text-[#596157]">{grant.summary}</p>
-                <div className="mt-3 flex flex-wrap gap-3 font-mono text-xs text-[#2e5a27]">
-                  <span>Intensità aiuto: {grant.aidIntensityPct}%</span>
-                  <span>· Massimale: € {grant.maxGrantEur.toLocaleString('it-IT')}</span>
-                </div>
-              </article>
-            ))}
+            {filteredCatalog.map((grant) => {
+              const isPublished = grant.published !== false;
+              return (
+                <article
+                  key={grant.id}
+                  className={`rounded-xl border p-4 ${
+                    isPublished
+                      ? 'border-[#e4dfd5] bg-[#faf8f5]'
+                      : 'border-dashed border-[#b85d3b]/40 bg-[#f9efe9]/40'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono font-semibold text-[#b85d3b]">{grant.code}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-[#596157]">{grant.program}</span>
+                    </div>
+                    <span className="text-[#596157]">Scadenza: {grant.deadlineLabel}</span>
+                  </div>
+                  <h3 className="mt-1 font-serif text-base font-semibold text-[#1f261e]">
+                    {grant.title}
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-[#596157]">{grant.summary}</p>
+                  {grant.staffNote && (
+                    <p className="mt-1.5 text-[11px] font-medium text-[#b85d3b]">
+                      Nota Staff: {grant.staffNote}
+                    </p>
+                  )}
+
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#e4dfd5] pt-2.5">
+                    <div className="flex flex-wrap gap-3 font-mono text-xs tabular-nums text-[#2e5a27]">
+                      <span>Intensità: {grant.aidIntensityPct}%</span>
+                      <span>· Massimale: € {grant.maxGrantEur.toLocaleString('it-IT')}</span>
+                      <span>· Prov: {grant.eligibleProvinces.join(', ')}</span>
+                    </div>
+
+                    {canManageGrants && (
+                      <button
+                        type="button"
+                        onClick={() => toggleGrantPublished(grant.id)}
+                        className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium whitespace-nowrap shrink-0 ${
+                          isPublished
+                            ? 'border border-[#2e5a27]/40 bg-white text-[#2e5a27]'
+                            : 'bg-[#b85d3b] text-[#faf8f5]'
+                        }`}
+                      >
+                        {isPublished ? (
+                          <>
+                            <Eye className="h-3 w-3" />
+                            Pubblicato su Soci
+                          </>
+                        ) : (
+                          <>
+                            <EyeOff className="h-3 w-3" />
+                            Nascosto ai Soci
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </section>
 
@@ -380,12 +680,12 @@ Restituisci ESCLUSIVAMENTE un array JSON valido di oggetti con schema:
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-mono font-semibold text-[#b85d3b]">{dossier.id}</span>
-                    <span className="rounded bg-[#eef3ec] px-2 py-0.5 font-medium text-[#2e5a27]">
+                    <span className="font-mono font-semibold tabular-nums text-[#2e5a27]">
                       {dossier.compatibilityPct}% match
                     </span>
                   </div>
                   <p className="mt-1 font-medium text-sm text-[#1f261e]">{dossier.grantTitle}</p>
-                  <p className="mt-0.5 text-[#596157]">
+                  <p className="mt-0.5 tabular-nums text-[#596157]">
                     {dossier.agriturismoName} · Stimati €{' '}
                     {dossier.estimatedGrantEur.toLocaleString('it-IT')}
                     {!dossier.synced && ' · In coda sync'}

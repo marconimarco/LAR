@@ -1,11 +1,12 @@
-import type { AgriturismoStatus, EmiliaProvince, WorkationSpecs } from '../../types/lar.ts';
+import type { AgriturismoStatus, WorkationSpecs } from '../../types/lar.ts';
 import { queryDb } from '../db.ts';
 
 export interface DbStructureRow {
   id: string;
   slug: string | null;
   name: string;
-  province: EmiliaProvince;
+  region: string;
+  province: string;
   address: string;
   municipality: string;
   owner_name: string;
@@ -31,7 +32,7 @@ export interface DbStructureRow {
 }
 
 const STRUCTURE_SELECT = `
-  id, slug, name, province, address, municipality, owner_name, owner_user_id,
+  id, slug, name, region, province, address, municipality, owner_name, owner_user_id,
   status, rooms_total, rooms_occupied, annual_fee_eur, fee_paid, monthly_revenue_eur,
   price_per_night_eur, certifications, specialties, experiences, allergen_options,
   ebike_charging, luggage_transfer_hub, workation_json, description, rag_notes,
@@ -63,7 +64,8 @@ export async function resolveStructureUuid(idOrSlug: string): Promise<string | n
 export async function createStructure(input: {
   slug?: string | null;
   name: string;
-  province: EmiliaProvince;
+  region?: string;
+  province: string;
   address: string;
   municipality?: string;
   ownerName?: string;
@@ -76,14 +78,15 @@ export async function createStructure(input: {
 }): Promise<DbStructureRow> {
   const result = await queryDb<DbStructureRow>(
     `INSERT INTO structures (
-      slug, name, province, address, municipality, owner_name, owner_user_id,
+      slug, name, region, province, address, municipality, owner_name, owner_user_id,
       rooms_total, annual_fee_eur, price_per_night_eur, description, rag_notes
     )
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
     RETURNING ${STRUCTURE_SELECT}`,
     [
       input.slug ?? null,
       input.name,
+      input.region ?? '',
       input.province,
       input.address,
       input.municipality ?? input.address,

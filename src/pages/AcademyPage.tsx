@@ -1,5 +1,13 @@
 import React, { useState } from 'react';
-import { AlertCircle, Award, BookOpen, CheckCircle2, Sparkles } from 'lucide-react';
+import {
+  AlertCircle,
+  Award,
+  BookOpen,
+  CheckCircle2,
+  Download,
+  FileText,
+  Sparkles,
+} from 'lucide-react';
 import { useLar } from '../context/LarContext';
 import { ACADEMY_COURSES } from '../data/seedData';
 import { callAI } from '../services/aiService';
@@ -20,6 +28,36 @@ export const AcademyPage: React.FC = () => {
     setSelectedAnswers({});
     setSubmittedScore(null);
     setQuizNotice(null);
+  };
+
+  const handleDownloadCourseManual = () => {
+    const sections = selectedCourse.manualSections ?? [];
+    const mdLines = [
+      `# Manuale Operativo L.A.R. — ${selectedCourse.title}`,
+      `Ambito: ${selectedCourse.topic} · Durata stimata: ${selectedCourse.durationMinutes} min`,
+      '',
+      `## Obiettivo del Modulo`,
+      selectedCourse.summary,
+      '',
+      `## Punti Chiave`,
+      ...selectedCourse.keyPoints.map((pt) => `- ${pt}`),
+      '',
+      ...sections.flatMap((sec) => [
+        `## ${sec.heading}`,
+        `**Destinatari:** ${sec.roleFocus}`,
+        '',
+        sec.content,
+        '',
+      ]),
+    ].join('\n');
+
+    const blob = new Blob([mdLines], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `manuale-academy-${selectedCourse.id.toLowerCase()}.md`;
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleGenerateQuiz = async () => {
@@ -63,6 +101,8 @@ export const AcademyPage: React.FC = () => {
     recordAcademyCompletion(selectedCourse.id, score, quizQuestions.length);
   };
 
+  const manualSections = selectedCourse.manualSections ?? [];
+
   return (
     <div className="space-y-8">
       <div className="border-b border-[#e4dfd5] pb-5">
@@ -70,16 +110,16 @@ export const AcademyPage: React.FC = () => {
           Formazione Continua Staff &amp; Associati L.A.R.
         </p>
         <h1 className="mt-1 font-serif text-3xl font-semibold text-[#1f261e]">
-          Academy Interna · Micro-Corsi &amp; Quiz AI
+          Academy Interna · Manuali Operativi &amp; Quiz AI
         </h1>
         <p className="mt-1 text-sm text-[#596157]">
-          Moduli brevi su accoglienza rurale, lingue estere, sicurezza HACCP, standard ISO e igiene digitale NIS2 con verifica finale generata via AI.
+          Dispense operative scaricabili e micro-corsi pratici su accoglienza rurale, lingue estere, sicurezza HACCP, standard ISO e igiene digitale NIS2 con verifica finale generata via AI.
         </p>
       </div>
 
       <div className="grid gap-8 lg:grid-cols-12">
         {/* Lista Micro-Corsi */}
-        <div className="space-y-3 lg:col-span-5">
+        <div className="space-y-3 lg:col-span-4">
           {ACADEMY_COURSES.map((course) => {
             const completion = appState.academyCompletions.find((c) => c.courseId === course.id);
             const isSelected = selectedCourse.id === course.id;
@@ -101,6 +141,9 @@ export const AcademyPage: React.FC = () => {
                 <h2 className="mt-1 font-serif text-base font-semibold text-[#1f261e]">
                   {course.title}
                 </h2>
+                <p className="mt-1 text-[11px] text-[#596157]">
+                  {(course.manualSections?.length ?? 0)} capitoli operativi · Quiz AI
+                </p>
                 {completion && (
                   <p className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#2e5a27]">
                     <Award className="h-3.5 w-3.5" />
@@ -112,18 +155,32 @@ export const AcademyPage: React.FC = () => {
           })}
         </div>
 
-        {/* Dettaglio Corso e Quiz AI */}
-        <div className="space-y-6 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-7">
+        {/* Dettaglio Corso, Manuale Operativo e Quiz AI */}
+        <div className="space-y-6 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-8">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#b85d3b]">
-              <BookOpen className="h-4 w-4" />
-              <span>
-                {selectedCourse.topic} · {selectedCourse.durationMinutes} minuti
-              </span>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#b85d3b]">
+                  <BookOpen className="h-4 w-4" />
+                  <span>
+                    {selectedCourse.topic} · {selectedCourse.durationMinutes} minuti
+                  </span>
+                </div>
+                <h2 className="mt-1 font-serif text-2xl font-semibold text-[#1f261e]">
+                  {selectedCourse.title}
+                </h2>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleDownloadCourseManual}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3.5 py-2 text-xs font-medium text-[#1f261e] hover:bg-[#f3efe8] whitespace-nowrap shrink-0"
+              >
+                <Download className="h-3.5 w-3.5 text-[#2e5a27]" />
+                Scarica Manuale (.md)
+              </button>
             </div>
-            <h2 className="mt-1 font-serif text-2xl font-semibold text-[#1f261e]">
-              {selectedCourse.title}
-            </h2>
+
             <p className="mt-2 text-sm leading-relaxed text-[#596157]">
               {selectedCourse.summary}
             </p>
@@ -138,6 +195,40 @@ export const AcademyPage: React.FC = () => {
             </div>
           </div>
 
+          {/* Capitoli Manuale Operativo Completo */}
+          {manualSections.length > 0 && (
+            <div className="space-y-3 border-t border-[#e4dfd5] pt-5">
+              <div className="flex items-center gap-2">
+                <FileText className="h-4 w-4 text-[#2e5a27]" />
+                <h3 className="font-serif text-lg font-semibold text-[#1f261e]">
+                  Manuale Operativo di Riferimento ({manualSections.length} sezioni)
+                </h3>
+              </div>
+
+              <div className="space-y-3">
+                {manualSections.map((section) => (
+                  <article
+                    key={section.heading}
+                    className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-4 space-y-1.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="font-serif text-base font-semibold text-[#1f261e]">
+                        {section.heading}
+                      </h4>
+                      <span className="text-[11px] font-medium text-[#2e5a27]">
+                        Target: {section.roleFocus}
+                      </span>
+                    </div>
+                    <p className="text-xs leading-relaxed text-[#596157] whitespace-pre-line">
+                      {section.content}
+                    </p>
+                  </article>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Quiz Finale */}
           <div className="border-t border-[#e4dfd5] pt-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h3 className="font-serif text-lg font-semibold text-[#1f261e]">
@@ -147,7 +238,7 @@ export const AcademyPage: React.FC = () => {
                 type="button"
                 onClick={() => void handleGenerateQuiz()}
                 disabled={loadingQuiz}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#2e5a27] px-4 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#2e5a27] px-4 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] disabled:opacity-50 whitespace-nowrap shrink-0"
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 {loadingQuiz ? 'Generazione quiz...' : 'Genera Quiz Interattivo con AI'}

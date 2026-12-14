@@ -13,7 +13,6 @@ import {
 } from 'lucide-react';
 import { AISupervisionPanel } from '../components/ai/AISupervisionPanel';
 import { useLar } from '../context/LarContext';
-import { FARM_EVENTS } from '../data/seedData';
 import { callAI } from '../services/aiService';
 import type {
   CopilotDocTopicType,
@@ -101,13 +100,15 @@ export const CopilotGestorePage: React.FC = () => {
     }
   }, [docTopicType, myStructure?.name]);
 
-  const targetOptions = useMemo(
-    () =>
-      docTopicType === 'agriturismo'
-        ? appState.agriturismi.map((a) => a.name)
-        : FARM_EVENTS.map((e) => e.title),
-    [appState.agriturismi, docTopicType]
-  );
+  const targetOptions = useMemo(() => {
+    if (docTopicType === 'agriturismo') {
+      if (isMemberLocked && myStructure?.name) {
+        return [myStructure.name];
+      }
+      return appState.agriturismi.map((a) => a.name);
+    }
+    return appState.farmEvents.map((e) => e.title);
+  }, [appState.agriturismi, appState.farmEvents, docTopicType, isMemberLocked, myStructure?.name]);
 
   const docsContextSummary = useMemo(() => {
     if (appState.copilotDocs.length === 0) return 'Nessun documento aggiuntivo caricato.';
@@ -354,7 +355,9 @@ Documenti di riferimento caricati in archivio:\n${docsContextSummary}`,
                     type="button"
                     onClick={() => {
                       setDocTopicType('agriturismo');
-                      setDocTargetName(appState.agriturismi[0]?.name ?? 'Podere San Giorgio');
+                      setDocTargetName(
+                        myStructure?.name ?? appState.agriturismi[0]?.name ?? 'Podere San Giorgio'
+                      );
                     }}
                     className={`rounded-lg border py-1.5 text-xs font-medium ${
                       docTopicType === 'agriturismo'
@@ -368,7 +371,7 @@ Documenti di riferimento caricati in archivio:\n${docsContextSummary}`,
                     type="button"
                     onClick={() => {
                       setDocTopicType('evento');
-                      setDocTargetName(FARM_EVENTS[0]?.title ?? 'Evento L.A.R.');
+                      setDocTargetName(appState.farmEvents[0]?.title ?? 'Evento L.A.R.');
                     }}
                     className={`rounded-lg border py-1.5 text-xs font-medium ${
                       docTopicType === 'evento'
@@ -383,12 +386,13 @@ Documenti di riferimento caricati in archivio:\n${docsContextSummary}`,
 
               <div>
                 <label className="block text-xs font-medium text-[#1f261e]">
-                  {docTopicType === 'agriturismo' ? 'Seleziona Agriturismo' : 'Seleziona Evento'}
+                  {docTopicType === 'agriturismo' ? 'Struttura di destinazione' : 'Seleziona Evento'}
                 </label>
                 <select
                   value={docTargetName}
+                  disabled={isMemberLocked && docTopicType === 'agriturismo'}
                   onChange={(e) => setDocTargetName(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-1.5 text-xs"
+                  className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-1.5 text-xs disabled:opacity-75"
                 >
                   {targetOptions.map((opt) => (
                     <option key={opt} value={opt}>

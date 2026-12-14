@@ -7,35 +7,66 @@ import {
   CheckCircle2,
   HeartHandshake,
   Luggage,
+  Plus,
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { QRCodeBlock } from '../components/ui/QRCodeBlock';
 import { useLar } from '../context/LarContext';
-import { FARM_EVENTS } from '../data/seedData';
-import type { AdoptionKind } from '../types/lar';
+import type { AdoptableProject, AdoptionKind, FarmEvent } from '../types/lar';
 import { withBasePath } from '../utils/assetUrl';
 
 export const ExperiencesCyclingPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const {
+    activeProfile,
     appState,
     createAdoption,
     bookFarmEvent,
     createLuggageTransfer,
+    addAdoptableProject,
+    addFarmEvent,
   } = useLar();
+
+  const canPublishInitiatives = activeProfile.role !== 'guest';
+  const isMemberLocked = activeProfile.role === 'member' && Boolean(activeProfile.structureId);
 
   const [activeTab, setActiveTab] = useState<'adozioni' | 'eventi' | 'cicloturismo'>('adozioni');
   const highlightedCertCode = searchParams.get('cert')?.trim() ?? '';
 
-  // Form Adozioni
+  // Form Adozioni B2C
   const [kind, setKind] = useState<AdoptionKind>('Filare');
   const [agriturismoId, setAgriturismoId] = useState(appState.agriturismi[0].id);
+  const [selectedProjectId, setSelectedProjectId] = useState<string>('');
   const [adopterName, setAdopterName] = useState('Chiara Lombardi');
   const [dedication, setDedication] = useState('Per ricordare l’autunno tra le vigne emiliane');
   const [adoptionFeedback, setAdoptionFeedback] = useState<{
     ok: boolean;
     message: string;
   } | null>(null);
+
+  // Form Pubblicazione Iniziativa Adozione (Soci / Staff / Admin)
+  const [showNewAdoptionForm, setShowNewAdoptionForm] = useState(false);
+  const [projKind, setProjKind] = useState<AdoptionKind>('Filare');
+  const [projStructureId, setProjStructureId] = useState(
+    activeProfile.structureId ?? appState.agriturismi[0].id
+  );
+  const [projTitle, setProjTitle] = useState('');
+  const [projPrice, setProjPrice] = useState<number>(90);
+  const [projReward, setProjReward] = useState('');
+  const [projUnits, setProjUnits] = useState<number>(12);
+  const [projDesc, setProjDesc] = useState('');
+
+  // Form Pubblicazione Evento / Fattoria Didattica (Soci / Staff / Admin)
+  const [showNewEventForm, setShowNewEventForm] = useState(false);
+  const [evtStructureId, setEvtStructureId] = useState(
+    activeProfile.structureId ?? appState.agriturismi[0].id
+  );
+  const [evtTitle, setEvtTitle] = useState('');
+  const [evtDateLabel, setEvtDateLabel] = useState('Sabato 20 Marzo · 15:30 - 18:00');
+  const [evtCategory, setEvtCategory] = useState<FarmEvent['category']>('Fattoria Didattica');
+  const [evtSeats, setEvtSeats] = useState<number>(14);
+  const [evtPrice, setEvtPrice] = useState<number>(28);
+  const [eventPublishNotice, setEventPublishNotice] = useState<string | null>(null);
 
   // Form Trasporto Bagagli
   const [fromFarm, setFromFarm] = useState('Podere San Giorgio');
@@ -45,6 +76,13 @@ export const ExperiencesCyclingPage: React.FC = () => {
   const [bagsCount, setBagsCount] = useState(2);
   const [routeName, setRouteName] = useState('Ciclovia del Sole · Pianura Bolognese - Argenta');
   const [luggageFeedback, setLuggageFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (activeProfile.structureId) {
+      setProjStructureId(activeProfile.structureId);
+      setEvtStructureId(activeProfile.structureId);
+    }
+  }, [activeProfile.structureId]);
 
   useEffect(() => {
     if (highlightedCertCode) {
@@ -57,6 +95,16 @@ export const ExperiencesCyclingPage: React.FC = () => {
         (a) => a.certificateCode.toUpperCase() === highlightedCertCode.toUpperCase()
       ) ?? null
     : null;
+
+  const selectedProject: AdoptableProject | null =
+    appState.adoptableProjects.find((p) => p.id === selectedProjectId) ?? null;
+
+  const handleSelectProject = (project: AdoptableProject) => {
+    setSelectedProjectId(project.id);
+    setKind(project.kind);
+    setAgriturismoId(project.agriturismoId);
+    setAdoptionFeedback(null);
+  };
 
   const handleAdopt = (event: React.FormEvent) => {
     event.preventDefault();
@@ -84,11 +132,53 @@ export const ExperiencesCyclingPage: React.FC = () => {
       agriturismoId,
       adopterName: adopterName.trim() || 'Ospite L.A.R.',
       dedication: dedication.trim() || 'Sostegno agricoltura biologica',
+      annualContributionEur: selectedProject?.annualContributionEur,
+      rewardIncluded: selectedProject?.rewardIncluded,
     });
     setAdoptionFeedback({
       ok: true,
       message: `Certificato ${created.certificateCode} emesso per ${created.kind} presso ${created.agriturismoName}!`,
     });
+  };
+
+  const handlePublishProject = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!canPublishInitiatives || !projTitle.trim() || !projReward.trim()) return;
+    const created = addAdoptableProject({
+      kind: projKind,
+      agriturismoId: projStructureId,
+      title: projTitle.trim(),
+      annualContributionEur: projPrice,
+      rewardIncluded: projReward.trim(),
+      availableUnits: projUnits,
+      description: projDesc.trim() || 'Progetto agricolo custodito dai soci L.A.R. Emilia-Romagna.',
+    });
+    setAdoptionFeedback({
+      ok: true,
+      message: `Iniziativa "${created.title}" pubblicata nel catalogo adozioni.`,
+    });
+    setProjTitle('');
+    setProjReward('');
+    setProjDesc('');
+    setShowNewAdoptionForm(false);
+  };
+
+  const handlePublishEvent = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!canPublishInitiatives || !evtTitle.trim()) return;
+    const created = addFarmEvent({
+      agriturismoId: evtStructureId,
+      title: evtTitle.trim(),
+      dateLabel: evtDateLabel.trim(),
+      category: evtCategory,
+      seatsLeft: evtSeats,
+      priceEur: evtPrice,
+    });
+    setEventPublishNotice(
+      `Evento "${created.title}" pubblicato per ${created.agriturismoName} (${created.seatsLeft} posti).`
+    );
+    setEvtTitle('');
+    setShowNewEventForm(false);
   };
 
   const handleLuggageSubmit = (event: React.FormEvent) => {
@@ -140,7 +230,7 @@ export const ExperiencesCyclingPage: React.FC = () => {
               activeTab === 'eventi' ? 'bg-[#2e5a27] text-[#faf8f5]' : 'text-[#596157]'
             }`}
           >
-            Eventi &amp; Fattorie Didattiche
+            Eventi &amp; Fattorie Didattiche ({appState.farmEvents.length})
           </button>
           <button
             type="button"
@@ -197,6 +287,160 @@ export const ExperiencesCyclingPage: React.FC = () => {
             </div>
           )}
 
+          {/* Catalogo Iniziative Adottabili + Pulsante Creazione per Soci/Staff/Admin */}
+          <section className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4dfd5] pb-3">
+              <div>
+                <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
+                  Iniziative Agricole Adottabili ({appState.adoptableProjects.length})
+                </h2>
+                <p className="text-xs text-[#596157]">
+                  Seleziona un filare, alveare o albero da adottare per precompilare il tuo certificato QR.
+                </p>
+              </div>
+
+              {canPublishInitiatives && (
+                <button
+                  type="button"
+                  onClick={() => setShowNewAdoptionForm((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#2e5a27] px-3.5 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] whitespace-nowrap shrink-0"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {showNewAdoptionForm ? 'Chiudi modulo iniziativa' : 'Pubblica Iniziativa Adozione'}
+                </button>
+              )}
+            </div>
+
+            {canPublishInitiatives && showNewAdoptionForm && (
+              <form
+                onSubmit={handlePublishProject}
+                className="space-y-3 rounded-xl border border-[#2e5a27]/30 bg-[#faf8f5] p-4"
+              >
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <select
+                    value={projKind}
+                    onChange={(e) => setProjKind(e.target.value as AdoptionKind)}
+                    className="rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs"
+                  >
+                    <option value="Filare">Filare</option>
+                    <option value="Alveare">Alveare</option>
+                    <option value="Albero">Albero</option>
+                  </select>
+                  <select
+                    value={projStructureId}
+                    onChange={(e) => setProjStructureId(e.target.value)}
+                    disabled={isMemberLocked}
+                    className="rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs disabled:opacity-75 sm:col-span-2"
+                  >
+                    {appState.agriturismi.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name} ({a.province})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-4">
+                  <input
+                    type="text"
+                    required
+                    value={projTitle}
+                    onChange={(e) => setProjTitle(e.target.value)}
+                    placeholder="Titolo iniziativa (es. Filare Albana Storica)"
+                    className="rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs sm:col-span-2"
+                  />
+                  <input
+                    type="number"
+                    min={20}
+                    required
+                    value={projPrice}
+                    onChange={(e) => setProjPrice(Number(e.target.value) || 0)}
+                    placeholder="Quota €/anno"
+                    className="rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 font-mono text-xs tabular-nums"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={projUnits}
+                    onChange={(e) => setProjUnits(Number(e.target.value) || 1)}
+                    placeholder="Unità disponibili"
+                    className="rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 font-mono text-xs tabular-nums"
+                  />
+                </div>
+
+                <input
+                  type="text"
+                  required
+                  value={projReward}
+                  onChange={(e) => setProjReward(e.target.value)}
+                  placeholder="Ricompensa inclusa (es. 4 bottiglie + visita in cantina)"
+                  className="w-full rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs"
+                />
+
+                <input
+                  type="text"
+                  value={projDesc}
+                  onChange={(e) => setProjDesc(e.target.value)}
+                  placeholder="Breve descrizione appezzamento / pratica biologica"
+                  className="w-full rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs"
+                />
+
+                <button
+                  type="submit"
+                  className="rounded-lg bg-[#2e5a27] px-4 py-2 text-xs font-medium text-white hover:bg-[#22441c]"
+                >
+                  Pubblica nel catalogo
+                </button>
+              </form>
+            )}
+
+            <div className="grid gap-3 md:grid-cols-3">
+              {appState.adoptableProjects.map((proj) => {
+                const isSelected = selectedProjectId === proj.id;
+                return (
+                  <article
+                    key={proj.id}
+                    className={`flex flex-col justify-between rounded-xl border p-4 text-xs transition-colors ${
+                      isSelected
+                        ? 'border-[#2e5a27] bg-[#eef3ec]/70'
+                        : 'border-[#e4dfd5] bg-[#faf8f5]'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between text-[#596157]">
+                        <span className="font-semibold text-[#b85d3b]">{proj.kind}</span>
+                        <span className="font-mono tabular-nums">
+                          {proj.availableUnits} disponibili
+                        </span>
+                      </div>
+                      <h3 className="mt-1 font-serif text-base font-semibold text-[#1f261e]">
+                        {proj.title}
+                      </h3>
+                      <p className="mt-0.5 font-medium text-[#2e5a27]">{proj.agriturismoName}</p>
+                      <p className="mt-1 leading-relaxed text-[#596157]">{proj.description}</p>
+                      <p className="mt-2 text-[#1f261e]">
+                        <strong>Incluso:</strong> {proj.rewardIncluded}
+                      </p>
+                    </div>
+                    <div className="mt-3 flex items-center justify-between border-t border-[#e4dfd5] pt-2.5">
+                      <span className="font-mono text-sm font-semibold tabular-nums text-[#1f261e]">
+                        € {proj.annualContributionEur}/anno
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectProject(proj)}
+                        className="rounded-lg bg-[#2e5a27] px-3 py-1.5 font-medium text-[#faf8f5] hover:bg-[#22441c] whitespace-nowrap"
+                      >
+                        {isSelected ? 'Selezionato' : 'Scegli'}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+
           <div className="grid gap-8 lg:grid-cols-12">
             <form
               onSubmit={handleAdopt}
@@ -214,7 +458,10 @@ export const ExperiencesCyclingPage: React.FC = () => {
                   <button
                     key={k}
                     type="button"
-                    onClick={() => setKind(k)}
+                    onClick={() => {
+                      setKind(k);
+                      setSelectedProjectId('');
+                    }}
                     className={`rounded-xl border p-3 text-center text-xs transition-colors ${
                       kind === k
                         ? 'border-[#2e5a27] bg-[#eef3ec] font-semibold text-[#2e5a27]'
@@ -223,7 +470,14 @@ export const ExperiencesCyclingPage: React.FC = () => {
                   >
                     <div>{k}</div>
                     <div className="mt-1 font-mono tabular-nums">
-                      € {k === 'Alveare' ? 120 : k === 'Filare' ? 90 : 75}
+                      €{' '}
+                      {selectedProject && selectedProject.kind === k
+                        ? selectedProject.annualContributionEur
+                        : k === 'Alveare'
+                          ? 120
+                          : k === 'Filare'
+                            ? 90
+                            : 75}
                     </div>
                   </button>
                 ))}
@@ -347,53 +601,155 @@ export const ExperiencesCyclingPage: React.FC = () => {
       )}
 
       {activeTab === 'eventi' && (
-        <div className="grid gap-6 md:grid-cols-2">
-          {FARM_EVENTS.map((evt) => {
-            const isBooked = appState.bookedEventIds.includes(evt.id);
-            return (
-              <article
-                key={evt.id}
-                className="flex flex-col justify-between rounded-2xl border border-[#e4dfd5] bg-white p-6"
-              >
+        <div className="space-y-6">
+          {canPublishInitiatives && (
+            <div className="rounded-2xl border border-[#e4dfd5] bg-white p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#596157]">
-                    <span className="font-semibold text-[#b85d3b]">{evt.category}</span>
-                    <span className="tabular-nums">
-                      {isBooked ? evt.seatsLeft - 1 : evt.seatsLeft} posti disponibili
-                    </span>
-                  </div>
-                  <h2 className="mt-2 font-serif text-xl font-semibold text-[#1f261e]">
-                    {evt.title}
+                  <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
+                    Gestione Eventi &amp; Fattorie Didattiche
                   </h2>
-                  <p className="mt-1.5 text-xs font-medium text-[#2e5a27]">
-                    {evt.agriturismoName}
+                  <p className="text-xs text-[#596157]">
+                    Pubblica nuove degustazioni, raccolte stagionali o laboratori aperti agli ospiti della rete.
                   </p>
-                  <p className="mt-1 text-xs text-[#596157]">{evt.dateLabel}</p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setShowNewEventForm((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#2e5a27] px-3.5 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] whitespace-nowrap shrink-0"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {showNewEventForm ? 'Chiudi modulo evento' : 'Pubblica Nuovo Evento'}
+                </button>
+              </div>
 
-                <div className="mt-5 flex items-center justify-between border-t border-[#e4dfd5] pt-4">
-                  <span className="font-mono text-base font-semibold tabular-nums text-[#1f261e]">
-                    € {evt.priceEur} / persona
-                  </span>
-                  {isBooked ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2e5a27]">
-                      <CheckCircle2 className="h-4 w-4" />
-                      Posto riservato
-                    </span>
-                  ) : (
+              {eventPublishNotice && (
+                <p className="rounded-lg bg-[#eef3ec] px-3 py-2 text-xs text-[#2e5a27]">
+                  {eventPublishNotice}
+                </p>
+              )}
+
+              {showNewEventForm && (
+                <form
+                  onSubmit={handlePublishEvent}
+                  className="grid gap-3 rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-4 sm:grid-cols-2 lg:grid-cols-4"
+                >
+                  <select
+                    value={evtStructureId}
+                    onChange={(e) => setEvtStructureId(e.target.value)}
+                    disabled={isMemberLocked}
+                    className="rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs disabled:opacity-75"
+                  >
+                    {appState.agriturismi.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name} ({a.province})
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={evtCategory}
+                    onChange={(e) => setEvtCategory(e.target.value as FarmEvent['category'])}
+                    className="rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs"
+                  >
+                    <option value="Fattoria Didattica">Fattoria Didattica</option>
+                    <option value="Degustazione">Degustazione</option>
+                    <option value="Raccolta Stagionale">Raccolta Stagionale</option>
+                  </select>
+                  <input
+                    type="text"
+                    required
+                    value={evtDateLabel}
+                    onChange={(e) => setEvtDateLabel(e.target.value)}
+                    placeholder="Data e orario"
+                    className="rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs lg:col-span-2"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={evtTitle}
+                    onChange={(e) => setEvtTitle(e.target.value)}
+                    placeholder="Titolo esperienza o fattoria didattica"
+                    className="rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs sm:col-span-2"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={evtSeats}
+                    onChange={(e) => setEvtSeats(Number(e.target.value) || 1)}
+                    placeholder="Posti"
+                    className="rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 font-mono text-xs tabular-nums"
+                  />
+                  <div className="flex gap-2">
+                    <input
+                      type="number"
+                      min={0}
+                      required
+                      value={evtPrice}
+                      onChange={(e) => setEvtPrice(Number(e.target.value) || 0)}
+                      placeholder="€ persona"
+                      className="w-full rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 font-mono text-xs tabular-nums"
+                    />
                     <button
-                      type="button"
-                      onClick={() => bookFarmEvent(evt.id)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#2e5a27] px-4 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c]"
+                      type="submit"
+                      className="rounded-lg bg-[#2e5a27] px-4 py-2 text-xs font-medium text-white hover:bg-[#22441c] whitespace-nowrap shrink-0"
                     >
-                      <CalendarCheck className="h-3.5 w-3.5" />
-                      Prenota esperienza
+                      Pubblica
                     </button>
-                  )}
-                </div>
-              </article>
-            );
-          })}
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
+
+          <div className="grid gap-6 md:grid-cols-2">
+            {appState.farmEvents.map((evt) => {
+              const isBooked = appState.bookedEventIds.includes(evt.id);
+              return (
+                <article
+                  key={evt.id}
+                  className="flex flex-col justify-between rounded-2xl border border-[#e4dfd5] bg-white p-6"
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#596157]">
+                      <span className="font-semibold text-[#b85d3b]">{evt.category}</span>
+                      <span className="tabular-nums">
+                        {isBooked ? Math.max(0, evt.seatsLeft - 1) : evt.seatsLeft} posti disponibili
+                      </span>
+                    </div>
+                    <h2 className="mt-2 font-serif text-xl font-semibold text-[#1f261e]">
+                      {evt.title}
+                    </h2>
+                    <p className="mt-1.5 text-xs font-medium text-[#2e5a27]">
+                      {evt.agriturismoName}
+                    </p>
+                    <p className="mt-1 text-xs text-[#596157]">{evt.dateLabel}</p>
+                  </div>
+
+                  <div className="mt-5 flex items-center justify-between border-t border-[#e4dfd5] pt-4">
+                    <span className="font-mono text-base font-semibold tabular-nums text-[#1f261e]">
+                      € {evt.priceEur} / persona
+                    </span>
+                    {isBooked ? (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2e5a27]">
+                        <CheckCircle2 className="h-4 w-4" />
+                        Posto riservato
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => bookFarmEvent(evt.id)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#2e5a27] px-4 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c]"
+                      >
+                        <CalendarCheck className="h-3.5 w-3.5" />
+                        Prenota esperienza
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
         </div>
       )}
 

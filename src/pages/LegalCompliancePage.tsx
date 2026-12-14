@@ -530,6 +530,76 @@ export const LegalCompliancePage: React.FC = () => {
           );
         })}
       </div>
+
+      {/* Guida Pratica per il Titolare */}
+      <section className="rounded-2xl border border-[#e4dfd5] bg-white p-6">
+        <div className="border-b border-[#e4dfd5] pb-3">
+          <p className="text-xs font-medium text-[#b85d3b]">
+            Responsabilità Operative in Agriturismo
+          </p>
+          <h2 className="mt-0.5 font-serif text-xl font-semibold text-[#1f261e]">
+            Guida Pratica per il Titolare (Cosa fa l’app vs Cosa devi fare tu)
+          </h2>
+        </div>
+
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-[#e4dfd5] bg-[#faf8f5] text-[#596157]">
+              <tr>
+                <th className="px-4 py-3 font-medium">Ambito Normativo</th>
+                <th className="px-4 py-3 font-medium">Cosa fa la piattaforma L.A.R.</th>
+                <th className="px-4 py-3 font-medium">Cosa deve fare il Titolare in struttura</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#e4dfd5]">
+              <tr>
+                <td className="px-4 py-3.5 font-semibold text-[#1f261e]">
+                  GDPR &amp; Dati Ospiti
+                </td>
+                <td className="px-4 py-3.5 text-[#596157]">
+                  Registra solo i dati necessari a prenotazione, PIN e tracciati Alloggiati Web / Ross 1000, con isolamento per struttura (RBAC).
+                </td>
+                <td className="px-4 py-3.5 text-[#1f261e]">
+                  Esporre l’informativa cartacea al desk, non conservare copie foto/PDF di documenti su telefoni personali e inviare i file generati entro 24h sui portali ufficiali.
+                </td>
+              </tr>
+              <tr>
+                <td className="px-4 py-3.5 font-semibold text-[#1f261e]">
+                  AI Act · Trasparenza
+                </td>
+                <td className="px-4 py-3.5 text-[#596157]">
+                  Etichetta sempre le risposte AI (Concierge, Bandi, Pre-Audit ISO, EcoPilot) e separa il testo generato dai dati certificati.
+                </td>
+                <td className="px-4 py-3.5 text-[#1f261e]">
+                  Mantenere aggiornati allergeni reali, tariffe e note RAG nella propria scheda struttura prima di confermare disponibilità all’ospite.
+                </td>
+              </tr>
+              <tr>
+                <td className="px-4 py-3.5 font-semibold text-[#1f261e]">
+                  Supervisione Umana (HITL)
+                </td>
+                <td className="px-4 py-3.5 text-[#596157]">
+                  Richiede approvazione umana esplicita su suggerimenti prezzi, report audit e bozze email, tracciando l’esito nel registro decisioni.
+                </td>
+                <td className="px-4 py-3.5 text-[#1f261e]">
+                  Rileggere e validare sempre bozze AI, prezzi suggeriti e piani azioni correttive prima di applicarli o trasmetterli a clienti ed enti.
+                </td>
+              </tr>
+              <tr>
+                <td className="px-4 py-3.5 font-semibold text-[#1f261e]">
+                  NIS2 &amp; Continuità
+                </td>
+                <td className="px-4 py-3.5 text-[#596157]">
+                  Offre coda offline locale (lar-sync-queue), checklist Art. 21 e timer 24h/72h con bozza scaricabile per CSIRT Italia.
+                </td>
+                <td className="px-4 py-3.5 text-[#1f261e]">
+                  Attivare MFA sugli account di amministrazione, separare il Wi-Fi ospiti dal router gestionale e trasmettere eventuali notifiche via PEC ufficiale ACN.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   );
 };

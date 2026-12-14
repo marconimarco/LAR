@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS structures (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   slug TEXT UNIQUE NULL,
   name TEXT NOT NULL,
-  province TEXT NOT NULL CHECK (province IN ('BO', 'MO', 'FE', 'RA', 'PR', 'PC', 'RE', 'FC', 'RN')),
+  region TEXT NOT NULL DEFAULT '',
+  province TEXT NOT NULL CHECK (char_length(province) = 2),
   address TEXT NOT NULL,
   municipality TEXT NOT NULL DEFAULT '',
   owner_name TEXT NOT NULL DEFAULT '',
@@ -61,7 +62,12 @@ ALTER TABLE structures ADD COLUMN IF NOT EXISTS luggage_transfer_hub BOOLEAN NOT
 ALTER TABLE structures ADD COLUMN IF NOT EXISTS workation_json JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE structures ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
 ALTER TABLE structures ADD COLUMN IF NOT EXISTS rag_notes TEXT NOT NULL DEFAULT '';
+ALTER TABLE structures ADD COLUMN IF NOT EXISTS region TEXT NOT NULL DEFAULT '';
 ALTER TABLE structures ADD COLUMN IF NOT EXISTS image_url TEXT NULL;
+
+ALTER TABLE structures DROP CONSTRAINT IF EXISTS structures_province_check;
+ALTER TABLE structures ADD CONSTRAINT structures_province_check
+  CHECK (char_length(province) = 2);
 
 ALTER TABLE structures DROP CONSTRAINT IF EXISTS structures_status_check;
 ALTER TABLE structures ADD CONSTRAINT structures_status_check
@@ -98,6 +104,7 @@ CREATE TABLE IF NOT EXISTS reservations (
 );
 
 ALTER TABLE reservations ADD COLUMN IF NOT EXISTS external_code TEXT UNIQUE NULL;
+ALTER TABLE reservations ADD COLUMN IF NOT EXISTS guest_phone TEXT NULL;
 ALTER TABLE reservations ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'camera';
 ALTER TABLE reservations ADD COLUMN IF NOT EXISTS guests_count INT NOT NULL DEFAULT 2;
 ALTER TABLE reservations ADD COLUMN IF NOT EXISTS experience_selected TEXT NOT NULL DEFAULT '';
@@ -211,6 +218,18 @@ CREATE TABLE IF NOT EXISTS sync_queue (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 12. Archivio Documentale RAG per AI Concierge & Copilot Gestore
+CREATE TABLE IF NOT EXISTS copilot_docs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  external_id TEXT UNIQUE NULL,
+  topic_type TEXT NOT NULL CHECK (topic_type IN ('agriturismo', 'evento')),
+  target_name TEXT NOT NULL,
+  title TEXT NOT NULL,
+  content TEXT NOT NULL,
+  updated_by TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- Indici su chiavi esterne (FK) e timestamp created_at/decided_at
 CREATE INDEX IF NOT EXISTS idx_users_structure_id ON users(structure_id);
 CREATE INDEX IF NOT EXISTS idx_users_created_at ON users(created_at DESC);
@@ -249,6 +268,9 @@ CREATE INDEX IF NOT EXISTS idx_auth_logs_created_at ON auth_logs(created_at DESC
 
 CREATE INDEX IF NOT EXISTS idx_sync_queue_user_id ON sync_queue(user_id);
 CREATE INDEX IF NOT EXISTS idx_sync_queue_created_at ON sync_queue(created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_copilot_docs_updated_at ON copilot_docs(updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_copilot_docs_topic_type ON copilot_docs(topic_type);
 
 -- Isolamento multi-tenant: Row Level Security (RLS) + viste parametrizzate per struttura
 ALTER TABLE reservations ENABLE ROW LEVEL SECURITY;

@@ -5,6 +5,7 @@ import type {
   BookingKind,
   BookingStatus,
   CheckInApprovalStatus,
+  CopilotDocTopicType,
   EmiliaProvince,
   IsoStandardCode,
   UserRole,
@@ -20,6 +21,11 @@ import {
   type AiDecisionKind,
 } from './repositories/ai.ts';
 import { listAuthLogs, listFailedAuthLogs, recordAuthLog } from './repositories/auth.ts';
+import {
+  createCopilotDoc,
+  deleteCopilotDocById,
+  listCopilotDocs,
+} from './repositories/copilotDocs.ts';
 import { createIsoAudit, listIsoAudits } from './repositories/iso.ts';
 import { createPrevalenceRecord, listPrevalenceRecords } from './repositories/prevalence.ts';
 import {
@@ -49,8 +55,10 @@ import {
   purgeExpiredVaultMessages,
 } from './repositories/vault.ts';
 
+import { getProvinceInfo, getRegionForProvince } from '../data/italyRegionsMap.ts';
+
 const VALID_ROLES = new Set<UserRole>(['admin', 'member', 'staff', 'guest']);
-const VALID_PROVINCES = new Set<EmiliaProvince>(['BO', 'MO', 'FE', 'RA', 'PR', 'PC']);
+const VALID_PROVINCE_CODE = /^[A-Z]{2}$/;
 const VALID_BOOKING_KIND = new Set<BookingKind>(['camera', 'tavolo', 'workation']);
 const VALID_BOOKING_STATUS = new Set<BookingStatus>(['in_attesa', 'confermata', 'completata']);
 const VALID_CHECKIN_STATUS = new Set<CheckInApprovalStatus>([
@@ -320,6 +328,7 @@ export function createApiRouter(): Router {
         id: row.slug || row.id,
         dbId: row.id,
         name: row.name,
+        region: row.region || getRegionForProvince(row.province)?.name || '',
         province: row.province,
         municipality: row.municipality || row.address,
         ownerName: row.owner_name,
@@ -364,6 +373,7 @@ export function createApiRouter(): Router {
       kind?: unknown;
       guestName?: unknown;
       guestEmail?: unknown;
+      guestPhone?: unknown;
       checkIn?: unknown;
       checkOut?: unknown;
       guestsCount?: unknown;
@@ -380,6 +390,8 @@ export function createApiRouter(): Router {
     const guestName = typeof body.guestName === 'string' ? body.guestName.trim().slice(0, 120) : '';
     const guestEmail =
       typeof body.guestEmail === 'string' ? body.guestEmail.trim().slice(0, 160) : null;
+    const guestPhone =
+      typeof body.guestPhone === 'string' ? body.guestPhone.trim().slice(0, 40) : null;
     const checkIn = typeof body.checkIn === 'string' ? body.checkIn.slice(0, 10) : '';
     const checkOut = typeof body.checkOut === 'string' ? body.checkOut.slice(0, 10) : '';
     const guestsCount = Math.max(1, Math.min(20, Number(body.guestsCount) || 2));
@@ -401,6 +413,7 @@ export function createApiRouter(): Router {
         kind,
         guestName,
         guestEmail,
+        guestPhone,
         checkIn,
         checkOut,
         guestsCount,
@@ -464,6 +477,27 @@ export function createApiRouter(): Router {
       res.status(201).json({ ok: true, data: log });
     } catch {
       res.status(200).json({ ok: true, persisted: 'local-only' });
+    }
+  });
+
+  // Documenti RAG pubblici per AI Concierge B2C (da PostgreSQL)
+  router.get('/public/copilot-docs', async (_req: Request, res: Response) => {
+    if (!ensureDbOr503(res)) return;
+    try {
+      const rows = await listCopilotDocs();
+      const mapped = rows.map((row) => ({
+        id: row.external_id || row.id,
+        dbId: row.id,
+        topicType: row.topic_type,
+        targetName: row.target_name,
+        title: row.title,
+        content: row.content,
+        updatedBy: row.updated_by,
+        updatedAt: row.updated_at,
+      }));
+      res.status(200).json({ ok: true, data: mapped });
+    } catch (error) {
+      handleDbError(res, error, 'public/copilot-docs');
     }
   });
 
@@ -644,6 +678,7 @@ export function createApiRouter(): Router {
       const body = (req.body ?? {}) as {
         slug?: unknown;
         name?: unknown;
+        region?: unknown;
         province?: unknown;
         address?: unknown;
         ownerName?: unknown;
@@ -654,10 +689,17 @@ export function createApiRouter(): Router {
         ragNotes?: unknown;
       };
       const name = typeof body.name === 'string' ? body.name.trim() : '';
+      const rawProv = typeof body.province === 'string' ? body.province.trim().toUpperCase() : '';
       const province =
-        typeof body.province === 'string' && VALID_PROVINCES.has(body.province as EmiliaProvince)
-          ? (body.province as EmiliaProvince)
+        VALID_PROVINCE_CODE.test(rawProv) && (getProvinceInfo(rawProv) !== undefined || rawProv.length === 2)
+          ? rawProv
           : null;
+      const resolvedRegion =
+        typeof body.region === 'string' && body.region.trim()
+          ? body.region.trim()
+          : province
+            ? getRegionForProvince(province)?.name ?? ''
+            : '';
       const address = typeof body.address === 'string' ? body.address.trim() : '';
       const roomsTotal = Number(body.roomsTotal ?? 6);
       const annualFeeEur = Number(body.annualFeeEur ?? 650);
@@ -672,6 +714,7 @@ export function createApiRouter(): Router {
         const created = await createStructure({
           slug: typeof body.slug === 'string' ? body.slug.trim() : null,
           name,
+          region: resolvedRegion,
           province,
           address,
           municipality: address,
@@ -797,11 +840,13 @@ export function createApiRouter(): Router {
       kind?: unknown;
       guestName?: unknown;
       guestEmail?: unknown;
+      guestPhone?: unknown;
       checkIn?: unknown;
       checkOut?: unknown;
       guestsCount?: unknown;
       experienceSelected?: unknown;
       totalEur?: unknown;
+      status?: unknown;
     };
     const externalCode = typeof body.externalCode === 'string' ? body.externalCode.trim() : null;
     const structureId = typeof body.structureId === 'string' ? body.structureId.trim() : '';
@@ -812,8 +857,14 @@ export function createApiRouter(): Router {
     const guestName = typeof body.guestName === 'string' ? body.guestName.trim() : '';
     const guestEmail =
       typeof body.guestEmail === 'string' ? body.guestEmail.trim() : req.principal!.email;
+    const guestPhone =
+      typeof body.guestPhone === 'string' ? body.guestPhone.trim().slice(0, 40) : null;
     const checkIn = typeof body.checkIn === 'string' ? body.checkIn : '';
     const checkOut = typeof body.checkOut === 'string' ? body.checkOut : '';
+    const status =
+      typeof body.status === 'string' && VALID_BOOKING_STATUS.has(body.status as BookingStatus)
+        ? (body.status as BookingStatus)
+        : 'in_attesa';
 
     if (!structureId || !guestName || !checkIn || !checkOut) {
       res.status(400).json({ ok: false, error: 'Campi prenotazione incompleti.' });
@@ -827,12 +878,14 @@ export function createApiRouter(): Router {
         kind,
         guestName,
         guestEmail,
+        guestPhone,
         checkIn,
         checkOut,
         guestsCount: Number(body.guestsCount) || 2,
         experienceSelected:
           typeof body.experienceSelected === 'string' ? body.experienceSelected : '',
         totalEur: Number(body.totalEur) || 0,
+        status,
       });
       res.status(201).json({ ok: true, data: created });
     } catch (error) {
@@ -1238,6 +1291,93 @@ export function createApiRouter(): Router {
       handleDbError(res, error, 'sync:create');
     }
   });
+
+  // Gestione documenti RAG (Copilot Gestore -> AI Concierge)
+  router.post(
+    '/copilot-docs',
+    requireRole(['admin', 'member', 'staff']),
+    async (req: AuthRequest, res: Response) => {
+      if (!ensureDbOr503(res)) return;
+      const body = (req.body ?? {}) as {
+        externalId?: unknown;
+        topicType?: unknown;
+        targetName?: unknown;
+        title?: unknown;
+        content?: unknown;
+      };
+      const topicType: CopilotDocTopicType =
+        body.topicType === 'evento' ? 'evento' : 'agriturismo';
+      const targetName =
+        typeof body.targetName === 'string' ? body.targetName.trim().slice(0, 180) : '';
+      const title = typeof body.title === 'string' ? body.title.trim().slice(0, 180) : '';
+      const content = typeof body.content === 'string' ? body.content.trim().slice(0, 4000) : '';
+      const externalId =
+        typeof body.externalId === 'string' && body.externalId.trim().length > 0
+          ? body.externalId.trim().slice(0, 64)
+          : null;
+
+      if (!targetName || !title || !content) {
+        res.status(400).json({ ok: false, error: 'Titolo, argomento e testo documento richiesti.' });
+        return;
+      }
+
+      if (req.principal!.role === 'member' && topicType === 'agriturismo' && req.principal!.structureId) {
+        const structures = await listStructures().catch(() => []);
+        const own = structures.find((s) => s.id === req.principal!.structureId);
+        if (own && own.name !== targetName) {
+          res.status(403).json({
+            ok: false,
+            error: 'Un associato può caricare documenti agriturismo solo per la propria struttura.',
+          });
+          return;
+        }
+      }
+
+      try {
+        const created = await createCopilotDoc({
+          externalId,
+          topicType,
+          targetName,
+          title,
+          content,
+          updatedBy: req.principal!.email || 'Operatore L.A.R.',
+        });
+        res.status(201).json({
+          ok: true,
+          data: {
+            id: created.external_id || created.id,
+            dbId: created.id,
+            topicType: created.topic_type,
+            targetName: created.target_name,
+            title: created.title,
+            content: created.content,
+            updatedBy: created.updated_by,
+            updatedAt: created.updated_at,
+          },
+        });
+      } catch (error) {
+        handleDbError(res, error, 'copilot-docs:create');
+      }
+    }
+  );
+
+  router.delete(
+    '/copilot-docs/:id',
+    requireRole(['admin', 'member', 'staff']),
+    async (req: AuthRequest, res: Response) => {
+      if (!ensureDbOr503(res)) return;
+      try {
+        const deleted = await deleteCopilotDocById(String(req.params.id));
+        if (!deleted) {
+          res.status(404).json({ ok: false, error: 'Documento non trovato.' });
+          return;
+        }
+        res.status(200).json({ ok: true });
+      } catch (error) {
+        handleDbError(res, error, 'copilot-docs:delete');
+      }
+    }
+  );
 
   return router;
 }

@@ -4,6 +4,7 @@ import {
   BatteryCharging,
   CheckCircle2,
   Cpu,
+  Download,
   PlusCircle,
   Sparkles,
   Sun,
@@ -17,6 +18,7 @@ import type { EnergyBillAnalysis } from '../types/lar';
 export const SmartEnergyPage: React.FC = () => {
   const { activeProfile, appState, isOnline, addEnergyReading } = useLar();
 
+  const isNetworkViewer = activeProfile.role === 'admin' || activeProfile.role === 'staff';
   const myStructure =
     appState.agriturismi.find((a) => a.id === activeProfile.structureId) ?? appState.agriturismi[0];
 
@@ -58,10 +60,10 @@ export const SmartEnergyPage: React.FC = () => {
 
   const structureReadings = useMemo(
     () =>
-      activeProfile.role === 'admin'
+      isNetworkViewer
         ? appState.energyReadings
         : appState.energyReadings.filter((r) => r.agriturismoId === selectedStructureId),
-    [activeProfile.role, appState.energyReadings, selectedStructureId]
+    [appState.energyReadings, isNetworkViewer, selectedStructureId]
   );
 
   const kpis = useMemo(() => {
@@ -71,6 +73,34 @@ export const SmartEnergyPage: React.FC = () => {
     const activePeaks = structureReadings.filter((r) => r.peakAlert).length;
     return { totalConsumed, totalSolar, totalCer, activePeaks };
   }, [structureReadings]);
+
+  // Benchmark comparativo multi-agriturismo per Staff e Admin
+  const benchmarkRows = useMemo(() => {
+    if (!isNetworkViewer) return [];
+    return appState.agriturismi.map((agri) => {
+      const readings = appState.energyReadings.filter((r) => r.agriturismoId === agri.id);
+      const consumed = readings.reduce((sum, r) => sum + r.kwhConsumed, 0);
+      const solar = readings.reduce((sum, r) => sum + r.kwhProducedSolar, 0);
+      const cer = readings.reduce((sum, r) => sum + r.kwhSharedCer, 0);
+      const spend = readings.reduce((sum, r) => sum + r.billTotalEur, 0);
+      const peaks = readings.filter((r) => r.peakAlert).length;
+      const avgTariff = consumed > 0 ? spend / consumed : 0;
+      const solarCoveragePct = consumed > 0 ? Math.min(100, Math.round((solar / consumed) * 100)) : 0;
+      return {
+        id: agri.id,
+        name: agri.name,
+        province: agri.province,
+        readingsCount: readings.length,
+        consumed,
+        solar,
+        cer,
+        spend,
+        avgTariff,
+        solarCoveragePct,
+        peaks,
+      };
+    });
+  }, [appState.agriturismi, appState.energyReadings, isNetworkViewer]);
 
   const cerSimulation = useMemo(() => {
     const annualSharedKwh = monthlySharedKwh * 12;
@@ -183,6 +213,46 @@ Restituisci ESCLUSIVAMENTE un JSON valido con chiavi:
     setSavedBanner(`Lettura ${saved.id} (${saved.monthLabel}) salvata nell'archivio energia.`);
   };
 
+  const handleExportBenchmarkCsv = () => {
+    const header = [
+      'Struttura',
+      'Provincia',
+      'Letture',
+      'Consumi (kWh)',
+      'FV Prodotto (kWh)',
+      'Copertura FV (%)',
+      'Condivisi CER (kWh)',
+      'Spesa Totale (EUR)',
+      'Tariffa Media (EUR/kWh)',
+      'Picchi Anomali',
+    ].join(';');
+
+    const rows = benchmarkRows.map((r) =>
+      [
+        r.name,
+        r.province,
+        r.readingsCount,
+        r.consumed,
+        r.solar,
+        r.solarCoveragePct,
+        r.cer,
+        r.spend,
+        r.avgTariff.toFixed(3),
+        r.peaks,
+      ].join(';')
+    );
+
+    const blob = new Blob([`\uFEFF${header}\n${rows.join('\n')}`], {
+      type: 'text/csv;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'benchmark-energia-cer-LAR.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-8">
       <div className="flex flex-col justify-between gap-4 border-b border-[#e4dfd5] pb-5 lg:flex-row lg:items-end">
@@ -194,7 +264,7 @@ Restituisci ESCLUSIVAMENTE un JSON valido con chiavi:
             Smart Energy &amp; Comunità Energetiche (CER)
           </h1>
           <p className="mt-1 text-sm text-[#596157]">
-            Analisi AI di bollette e consumi, rilevamento picchi anomali e simulatore condivisione fotovoltaico tra soci L.A.R.
+            Analisi AI di bollette e consumi, rilevamento picchi anomali, benchmark tariffe di rete e simulatore condivisione fotovoltaico tra soci L.A.R.
           </p>
         </div>
 
@@ -217,7 +287,7 @@ Restituisci ESCLUSIVAMENTE un JSON valido con chiavi:
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-2xl border border-[#e4dfd5] bg-white p-5">
           <div className="flex items-center justify-between text-xs text-[#596157]">
-            <span>Consumi Registrati</span>
+            <span>{isNetworkViewer ? 'Consumi Rete Registrati' : 'Consumi Registrati'}</span>
             <Zap className="h-4 w-4 text-[#b85d3b]" />
           </div>
           <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#1f261e]">
@@ -262,9 +332,77 @@ Restituisci ESCLUSIVAMENTE un JSON valido con chiavi:
         </div>
       </div>
 
+      {/* Benchmark Comparativo Multi-Agriturismo (Staff & Admin) */}
+      {isNetworkViewer && (
+        <section className="rounded-2xl border border-[#e4dfd5] bg-white p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4dfd5] pb-3">
+            <div>
+              <h2 className="font-serif text-xl font-semibold text-[#1f261e]">
+                Benchmark Tariffe &amp; Consumi Multi-Agriturismo
+              </h2>
+              <p className="text-xs text-[#596157]">
+                Confronto diretto costo medio €/kWh, copertura fotovoltaica e scambio CER su tutte le strutture associate.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleExportBenchmarkCsv}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-xs font-medium text-[#1f261e] hover:bg-[#f3efe8] whitespace-nowrap shrink-0"
+            >
+              <Download className="h-3.5 w-3.5 text-[#2e5a27]" />
+              Esporta Benchmark (.csv)
+            </button>
+          </div>
+
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-[#e4dfd5] bg-[#faf8f5] text-[#596157]">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Agriturismo</th>
+                  <th className="px-4 py-3 text-right font-medium">Consumi</th>
+                  <th className="px-4 py-3 text-right font-medium">FV / Autoconsumo</th>
+                  <th className="px-4 py-3 text-right font-medium">CER Condivisa</th>
+                  <th className="px-4 py-3 text-right font-medium">Spesa Totale</th>
+                  <th className="px-4 py-3 text-right font-medium">Tariffa Media</th>
+                  <th className="px-4 py-3 text-right font-medium">Picchi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#e4dfd5]">
+                {benchmarkRows.map((row) => (
+                  <tr key={row.id} className="hover:bg-[#faf8f5]">
+                    <td className="px-4 py-3 font-medium text-[#1f261e]">
+                      {row.name} ({row.province})
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono tabular-nums text-[#1f261e]">
+                      {row.consumed.toLocaleString('it-IT')} kWh
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono tabular-nums text-[#2e5a27]">
+                      {row.solar.toLocaleString('it-IT')} kWh ({row.solarCoveragePct}%)
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono tabular-nums text-[#2e5a27]">
+                      {row.cer.toLocaleString('it-IT')} kWh
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono tabular-nums text-[#1f261e]">
+                      € {row.spend.toLocaleString('it-IT')}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono tabular-nums text-[#b85d3b]">
+                      {row.avgTariff > 0 ? `€ ${row.avgTariff.toFixed(3)}/kWh` : 'N.D.'}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono tabular-nums">
+                      <span className={row.peaks > 0 ? 'font-semibold text-[#b85d3b]' : 'text-[#596157]'}>
+                        {row.peaks}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       {/* Analisi Bollette AI + Simulatore CER */}
       <div className="grid gap-8 lg:grid-cols-12">
-        {/* Form Analisi Bolletta con AI */}
         <form
           onSubmit={handleAnalyzeBill}
           className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-6"
@@ -308,7 +446,7 @@ Restituisci ESCLUSIVAMENTE un JSON valido con chiavi:
                 required
                 value={kwhConsumed}
                 onChange={(e) => setKwhConsumed(Number(e.target.value) || 0)}
-                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 font-mono text-sm"
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 font-mono text-sm tabular-nums"
               />
             </div>
             <div>
@@ -319,7 +457,7 @@ Restituisci ESCLUSIVAMENTE un JSON valido con chiavi:
                 required
                 value={kwhProducedSolar}
                 onChange={(e) => setKwhProducedSolar(Number(e.target.value) || 0)}
-                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 font-mono text-sm"
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 font-mono text-sm tabular-nums"
               />
             </div>
             <div>
@@ -330,7 +468,7 @@ Restituisci ESCLUSIVAMENTE un JSON valido con chiavi:
                 required
                 value={billTotalEur}
                 onChange={(e) => setBillTotalEur(Number(e.target.value) || 0)}
-                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 font-mono text-sm"
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 font-mono text-sm tabular-nums"
               />
             </div>
           </div>
@@ -371,7 +509,7 @@ Restituisci ESCLUSIVAMENTE un JSON valido con chiavi:
             <button
               type="submit"
               disabled={loadingAi}
-              className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#2e5a27] px-4 py-2.5 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] disabled:opacity-50"
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#2e5a27] px-4 py-2.5 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] disabled:opacity-50 whitespace-nowrap"
             >
               <Sparkles className="h-4 w-4" />
               {loadingAi ? 'Analisi AI in corso...' : 'Analizza Bolletta con AI'}
@@ -379,7 +517,7 @@ Restituisci ESCLUSIVAMENTE un JSON valido con chiavi:
             <button
               type="button"
               onClick={handleSaveReading}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#2e5a27] bg-white px-4 py-2.5 text-xs font-medium text-[#2e5a27] hover:bg-[#eef3ec]"
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#2e5a27] bg-white px-4 py-2.5 text-xs font-medium text-[#2e5a27] hover:bg-[#eef3ec] whitespace-nowrap shrink-0"
             >
               <PlusCircle className="h-4 w-4" />
               Salva Lettura
@@ -393,9 +531,7 @@ Restituisci ESCLUSIVAMENTE un JSON valido con chiavi:
             </div>
           )}
 
-          {aiNotice && (
-            <p className="text-xs text-[#b85d3b]">{aiNotice}</p>
-          )}
+          {aiNotice && <p className="text-xs text-[#b85d3b]">{aiNotice}</p>}
 
           {analysis && (
             <div
@@ -406,10 +542,10 @@ Restituisci ESCLUSIVAMENTE un JSON valido con chiavi:
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wide text-[#b85d3b]">
+                <span className="text-xs font-semibold text-[#b85d3b]">
                   Esito AI · Livello {analysis.severity}
                 </span>
-                <span className="font-mono text-xs font-semibold text-[#2e5a27]">
+                <span className="font-mono text-xs font-semibold tabular-nums text-[#2e5a27]">
                   Risparmio stimato: € {analysis.estimatedAnnualSavingEur}/anno
                 </span>
               </div>
@@ -432,7 +568,7 @@ Restituisci ESCLUSIVAMENTE un JSON valido con chiavi:
                 Simulatore Condivisione Energia CER L.A.R.
               </h2>
             </div>
-            <span className="rounded bg-[#f9efe9] px-2 py-0.5 font-mono text-[11px] font-medium text-[#94482c]">
+            <span className="font-mono text-[11px] font-medium text-[#94482c]">
               Telemetria Demo · Cabina AC001E00412
             </span>
           </div>
@@ -480,7 +616,7 @@ Restituisci ESCLUSIVAMENTE un JSON valido con chiavi:
             <div>
               <div className="flex justify-between text-xs font-medium text-[#1f261e]">
                 <span>Potenza impianto fotovoltaico condiviso</span>
-                <span className="font-mono text-[#2e5a27]">{installedKwp} kWp</span>
+                <span className="font-mono tabular-nums text-[#2e5a27]">{installedKwp} kWp</span>
               </div>
               <input
                 type="range"
@@ -494,8 +630,12 @@ Restituisci ESCLUSIVAMENTE un JSON valido con chiavi:
 
             <div>
               <div className="flex justify-between text-xs font-medium text-[#1f261e]">
-                <span>Energia condivisa mensile tra {producerFarm.name} e {consumerFarm.name}</span>
-                <span className="font-mono text-[#2e5a27]">{monthlySharedKwh} kWh/mese</span>
+                <span>
+                  Energia condivisa mensile tra {producerFarm.name} e {consumerFarm.name}
+                </span>
+                <span className="font-mono tabular-nums text-[#2e5a27]">
+                  {monthlySharedKwh} kWh/mese
+                </span>
               </div>
               <input
                 type="range"
@@ -511,7 +651,9 @@ Restituisci ESCLUSIVAMENTE un JSON valido con chiavi:
             <div>
               <div className="flex justify-between text-xs font-medium text-[#1f261e]">
                 <span>Colonnine e-bike / wallbox alimentate in fascia diurna</span>
-                <span className="font-mono text-[#2e5a27]">{ebikeChargers} punti</span>
+                <span className="font-mono tabular-nums text-[#2e5a27]">
+                  {ebikeChargers} punti
+                </span>
               </div>
               <input
                 type="range"
@@ -564,8 +706,8 @@ Restituisci ESCLUSIVAMENTE un JSON valido con chiavi:
                   <span className="font-mono text-[#596157]">· {reading.podCode}</span>
                   <span className="text-[#596157]">· {reading.monthLabel}</span>
                   {reading.peakAlert && (
-                    <span className="rounded bg-[#f9efe9] px-2 py-0.5 font-semibold text-[#b85d3b]">
-                      Picco anomalo rilevato
+                    <span className="font-semibold text-[#b85d3b]">
+                      · Picco anomalo rilevato
                     </span>
                   )}
                   {!reading.synced && (

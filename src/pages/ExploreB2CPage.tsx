@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   Bike,
   Calendar,
   CheckCircle2,
@@ -13,26 +14,40 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useLar } from '../context/LarContext';
-import type { Agriturismo, BookingKind, EmiliaProvince } from '../types/lar';
+import {
+  ITALIAN_REGIONS,
+  ITALY_MAP_VIEWBOX,
+  getProvinceInfo,
+  getRegionById,
+  getRegionForProvince,
+  projectLatLng,
+} from '../data/italyRegionsMap';
+import type { Agriturismo, BookingKind } from '../types/lar';
 import { withBasePath } from '../utils/assetUrl';
-
-const PROVINCES: Array<{ code: 'ALL' | EmiliaProvince; label: string }> = [
-  { code: 'ALL', label: 'Tutte' },
-  { code: 'BO', label: 'Bologna' },
-  { code: 'MO', label: 'Modena' },
-  { code: 'FE', label: 'Ferrara' },
-  { code: 'RA', label: 'Ravenna' },
-  { code: 'PR', label: 'Parma' },
-  { code: 'PC', label: 'Piacenza' },
-];
+import { getStructureCoords } from '../utils/quboSolver';
 
 type FeatureFilter = 'all' | 'workation' | 'cycling';
 
+function resolveRegionIdForStructure(agri: Agriturismo): string {
+  const byProv = getRegionForProvince(agri.province);
+  if (byProv) return byProv.id;
+  if (agri.region) {
+    const found = ITALIAN_REGIONS.find(
+      (r) => r.name.toLowerCase() === agri.region?.trim().toLowerCase()
+    );
+    if (found) return found.id;
+  }
+  return 'emilia-romagna';
+}
+
 export const ExploreB2CPage: React.FC = () => {
   const { appState, activeProfile, createBooking, isOnline } = useLar();
-  const [selectedProvince, setSelectedProvince] = useState<'ALL' | EmiliaProvince>('ALL');
+  const [selectedRegionId, setSelectedRegionId] = useState<string | null>(null);
+  const [hoveredRegionId, setHoveredRegionId] = useState<string | null>(null);
+  const [selectedProvince, setSelectedProvince] = useState<string>('ALL');
   const [featureFilter, setFeatureFilter] = useState<FeatureFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [highlightedStructureId, setHighlightedStructureId] = useState<string | null>(null);
 
   // Speed-test simulato per Workation
   const [testingId, setTestingId] = useState<string | null>(null);
@@ -45,6 +60,8 @@ export const ExploreB2CPage: React.FC = () => {
     activeProfile.role === 'guest' ? 'Chiara Lombardi' : activeProfile.fullName
   );
   const [guestEmail, setGuestEmail] = useState('chiara.lombardi@esempio.it');
+  const [guestPhone, setGuestPhone] = useState('+39 348 9120345');
+  const [contactError, setContactError] = useState<string | null>(null);
   const [checkIn, setCheckIn] = useState('2026-12-19');
   const [checkOut, setCheckOut] = useState('2026-12-21');
   const [guestsCount, setGuestsCount] = useState(2);
@@ -56,23 +73,70 @@ export const ExploreB2CPage: React.FC = () => {
     setGuestName(activeProfile.role === 'guest' ? 'Chiara Lombardi' : activeProfile.fullName);
   }, [activeProfile.role, activeProfile.fullName]);
 
+  const activeStructures = useMemo(
+    () => appState.agriturismi.filter((item) => item.status !== 'sospeso'),
+    [appState.agriturismi]
+  );
+
+  const activeRegion = useMemo(
+    () => (selectedRegionId ? getRegionById(selectedRegionId) ?? null : null),
+    [selectedRegionId]
+  );
+
+  const structuresByRegion = useMemo(() => {
+    const map = new Map<string, Agriturismo[]>();
+    for (const reg of ITALIAN_REGIONS) {
+      map.set(reg.id, []);
+    }
+    for (const agri of activeStructures) {
+      const regId = resolveRegionIdForStructure(agri);
+      const list = map.get(regId) ?? [];
+      list.push(agri);
+      map.set(regId, list);
+    }
+    return map;
+  }, [activeStructures]);
+
+  const coveredRegionsCount = useMemo(() => {
+    let count = 0;
+    for (const list of structuresByRegion.values()) {
+      if (list.length > 0) count += 1;
+    }
+    return count;
+  }, [structuresByRegion]);
+
+  const regionStructures = useMemo(() => {
+    if (!activeRegion) return activeStructures;
+    return structuresByRegion.get(activeRegion.id) ?? [];
+  }, [activeRegion, activeStructures, structuresByRegion]);
+
+  const mapPanelStructures = useMemo(() => {
+    if (selectedProvince === 'ALL') return regionStructures;
+    return regionStructures.filter((s) => s.province === selectedProvince);
+  }, [regionStructures, selectedProvince]);
+
   const visibleStructures = useMemo(() => {
-    return appState.agriturismi.filter((item) => {
-      if (item.status === 'sospeso') return false;
+    return activeStructures.filter((item) => {
+      const regId = resolveRegionIdForStructure(item);
+      const matchesRegion = !selectedRegionId || regId === selectedRegionId;
       const matchesProvince = selectedProvince === 'ALL' || item.province === selectedProvince;
       const matchesFeature =
         featureFilter === 'all' ||
         (featureFilter === 'workation' && item.workation.enabled) ||
         (featureFilter === 'cycling' && (item.ebikeCharging || item.luggageTransferHub));
       const q = searchQuery.trim().toLowerCase();
+      const provInfo = getProvinceInfo(item.province);
       const matchesQuery =
         q.length === 0 ||
         item.name.toLowerCase().includes(q) ||
         item.municipality.toLowerCase().includes(q) ||
+        item.province.toLowerCase().includes(q) ||
+        (provInfo?.name.toLowerCase().includes(q) ?? false) ||
+        (item.region?.toLowerCase().includes(q) ?? false) ||
         item.specialties.some((s) => s.toLowerCase().includes(q));
-      return matchesProvince && matchesFeature && matchesQuery;
+      return matchesRegion && matchesProvince && matchesFeature && matchesQuery;
     });
-  }, [appState.agriturismi, selectedProvince, featureFilter, searchQuery]);
+  }, [activeStructures, selectedRegionId, selectedProvince, featureFilter, searchQuery]);
 
   const runSimulatedSpeedTest = (structure: Agriturismo) => {
     setTestingId(structure.id);
@@ -95,17 +159,41 @@ export const ExploreB2CPage: React.FC = () => {
     setBookingKind(preferredKind);
     setExperienceSelected(structure.experiences[0] ?? 'Accoglienza rurale');
     setUseCashback(false);
+    setContactError(null);
     setBookingFeedback(null);
+  };
+
+  const handleSelectRegion = (regionId: string | null) => {
+    setSelectedRegionId(regionId);
+    setSelectedProvince('ALL');
+    setHighlightedStructureId(null);
+  };
+
+  const handleSelectPin = (structure: Agriturismo) => {
+    const regId = resolveRegionIdForStructure(structure);
+    setSelectedRegionId(regId);
+    setSelectedProvince(structure.province);
+    setHighlightedStructureId(structure.id);
+    const el = document.getElementById(`structure-card-${structure.id}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
   };
 
   const handleSubmitBooking = (event: React.FormEvent) => {
     event.preventDefault();
     if (!bookingTarget) return;
+    if (!guestEmail.trim() && !guestPhone.trim()) {
+      setContactError('Inserisci almeno un recapito (Email o Cellulare) per poter ricevere il PIN Smart-Lock.');
+      return;
+    }
+    setContactError(null);
     const created = createBooking({
       kind: bookingKind,
       agriturismoId: bookingTarget.id,
       guestName,
-      guestEmail,
+      guestEmail: guestEmail.trim(),
+      guestPhone: guestPhone.trim(),
       checkIn,
       checkOut,
       guestsCount,
@@ -115,10 +203,18 @@ export const ExploreB2CPage: React.FC = () => {
     setBookingTarget(null);
     setBookingFeedback(
       isOnline
-        ? `Prenotazione diretta ${created.id} (${created.kind}) confermata senza commissioni OTA presso ${created.agriturismoName}. Accreditato 5% cashback sul Passaporto Fidelity!`
+        ? `Prenotazione diretta ${created.id} (${created.kind}) registrata senza commissioni OTA presso ${created.agriturismoName}. Il PIN verrà reso disponibile dopo verifica del titolare sul recapito indicato.`
         : `Prenotazione ${created.id} salvata in Modalità Offline (Campagna/Cantina) nella coda lar-sync-queue.`
     );
   };
+
+  const activeViewBox = activeRegion ? activeRegion.zoomViewBox : ITALY_MAP_VIEWBOX;
+  const uiScale = activeRegion ? activeRegion.zoomBox.width / 600 : 1;
+  const hoveredRegion = hoveredRegionId ? getRegionById(hoveredRegionId) ?? null : null;
+  const activeProvinceLabel =
+    selectedProvince !== 'ALL'
+      ? getProvinceInfo(selectedProvince)?.name ?? selectedProvince
+      : null;
 
   return (
     <div className="space-y-8">
@@ -127,27 +223,33 @@ export const ExploreB2CPage: React.FC = () => {
         <div className="flex flex-col justify-between lg:col-span-7">
           <div>
             <p className="text-xs font-medium text-[#b85d3b]">
-              Prenotazione Diretta 0% Commissioni OTA · Emilia-Romagna
+              Prenotazione Diretta 0% Commissioni OTA · Rete Nazionale Italia
             </p>
             <h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight text-[#1f261e] sm:text-4xl">
-              Agriturismi indipendenti, Workation tra i filari e ospitalità rurale
+              Agriturismi indipendenti, Workation tra i filari e ospitalità rurale in Italia
             </h1>
             <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[#596157] sm:text-base">
-              Prenota camere, tavoli in osteria agricola o soggiorni infrasettimanali Smart Working con Vista direttamente presso i soci L.A.R. dell’Emilia-Romagna: <strong className="text-[#1f261e]">0% commissioni OTA</strong> significa nessun portale intermediario esterno (come Booking o Airbnb), tariffa reale diretta con l’agriturismo e 5% di cashback sul Passaporto Fidelity.
+              Prenota camere, tavoli in osteria agricola o soggiorni infrasettimanali Smart Working con Vista direttamente presso i soci L.A.R. su tutto il territorio nazionale: <strong className="text-[#1f261e]">0% commissioni OTA</strong> significa nessun portale intermediario esterno (come Booking o Airbnb), tariffa reale diretta con l’agriturismo e 5% di cashback sul Passaporto Fidelity.
             </p>
           </div>
 
           <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-[#e4dfd5] pt-5">
-            <div className="flex gap-6">
+            <div className="flex flex-wrap gap-6">
               <div>
                 <p className="font-mono text-2xl font-semibold tabular-nums text-[#2e5a27]">
-                  {appState.agriturismi.filter((a) => a.status !== 'sospeso').length}
+                  {activeStructures.length}
                 </p>
                 <p className="text-xs text-[#596157]">Agriturismi L.A.R.</p>
               </div>
               <div>
                 <p className="font-mono text-2xl font-semibold tabular-nums text-[#1f261e]">
-                  {appState.agriturismi.filter((a) => a.workation.enabled).length}
+                  {coveredRegionsCount}
+                </p>
+                <p className="text-xs text-[#596157]">Regioni attive</p>
+              </div>
+              <div>
+                <p className="font-mono text-2xl font-semibold tabular-nums text-[#1f261e]">
+                  {activeStructures.filter((a) => a.workation.enabled).length}
                 </p>
                 <p className="text-xs text-[#596157]">Sedi Workation</p>
               </div>
@@ -170,10 +272,440 @@ export const ExploreB2CPage: React.FC = () => {
         <div className="overflow-hidden rounded-xl border border-[#e4dfd5] lg:col-span-5">
           <img
             src={withBasePath('src/assets/images/agriturismo_podere_san_giorgio_1796928788739.jpg')}
-            alt="Agriturismo Podere San Giorgio tra i vigneti dell'Emilia-Romagna"
+            alt="Agriturismo Podere San Giorgio tra i vigneti della rete nazionale L.A.R."
             referrerPolicy="no-referrer"
             className="h-60 w-full object-cover lg:h-full"
           />
+        </div>
+      </section>
+
+      {/* Mappa Interattiva Italia -> Zoom Regione -> Città / Province -> Agriturismi */}
+      <section className="rounded-2xl border border-[#e4dfd5] bg-white p-6">
+        <div className="flex flex-col justify-between gap-3 border-b border-[#e4dfd5] pb-4 sm:flex-row sm:items-center">
+          <div>
+            <p className="text-xs font-medium text-[#b85d3b]">
+              Esplorazione Geografica Nazionale · Italia (20 Regioni)
+            </p>
+            <h2 className="mt-0.5 font-serif text-xl font-semibold text-[#1f261e]">
+              {activeRegion
+                ? `${activeRegion.name}${activeProvinceLabel ? ` · ${activeProvinceLabel}` : ''} — Seleziona una provincia o un agriturismo`
+                : 'Clicca su una regione sulla cartina dell’Italia per ingrandirla'}
+            </h2>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Seleziona regione italiana"
+              value={selectedRegionId ?? 'ALL'}
+              onChange={(e) => {
+                const val = e.target.value;
+                handleSelectRegion(val === 'ALL' ? null : val);
+              }}
+              className="rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-1.5 text-xs font-medium text-[#1f261e]"
+            >
+              <option value="ALL">Tutta l’Italia (20 Regioni)</option>
+              {ITALIAN_REGIONS.map((reg) => {
+                const count = structuresByRegion.get(reg.id)?.length ?? 0;
+                return (
+                  <option key={reg.id} value={reg.id}>
+                    {reg.name} ({count})
+                  </option>
+                );
+              })}
+            </select>
+
+            {activeRegion && (
+              <button
+                type="button"
+                onClick={() => handleSelectRegion(null)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#2e5a27]/30 bg-[#eef3ec] px-3 py-1.5 text-xs font-semibold text-[#2e5a27] hover:bg-[#e0ebe0] whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Torna alla mappa d’Italia
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-5 grid gap-6 lg:grid-cols-12 items-start">
+          {/* Cartina SVG Italia / Regione ingrandita */}
+          <div className="lg:col-span-7 overflow-hidden rounded-xl border border-[#e4dfd5] bg-[#f7f4ee] p-3">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#596157]">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleSelectRegion(null)}
+                  className={`font-medium ${!activeRegion ? 'text-[#2e5a27]' : 'hover:text-[#1f261e] underline-offset-2 hover:underline'}`}
+                >
+                  Italia
+                </button>
+                {activeRegion && (
+                  <>
+                    <span aria-hidden="true">/</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedProvince('ALL');
+                        setHighlightedStructureId(null);
+                      }}
+                      className={`font-medium ${selectedProvince === 'ALL' ? 'text-[#2e5a27]' : 'hover:text-[#1f261e] underline-offset-2 hover:underline'}`}
+                    >
+                      {activeRegion.name}
+                    </button>
+                  </>
+                )}
+                {activeProvinceLabel && (
+                  <>
+                    <span aria-hidden="true">/</span>
+                    <span className="font-semibold text-[#b85d3b]">{activeProvinceLabel}</span>
+                  </>
+                )}
+              </div>
+
+              <span>
+                {!activeRegion
+                  ? hoveredRegion
+                    ? `${hoveredRegion.name}: ${structuresByRegion.get(hoveredRegion.id)?.length ?? 0} agriturismi`
+                    : 'Passa o clicca su una regione'
+                  : `Vista ingrandita · ${activeRegion.provinces.length} province`}
+              </span>
+            </div>
+
+            <svg
+              viewBox={activeViewBox}
+              preserveAspectRatio="xMidYMid meet"
+              className="h-[430px] w-full sm:h-[490px]"
+              role="img"
+              aria-label={
+                activeRegion
+                  ? `Mappa ingrandita della regione ${activeRegion.name} con province e agriturismi L.A.R.`
+                  : 'Mappa interattiva delle 20 regioni italiane e degli agriturismi L.A.R.'
+              }
+            >
+              {/* Poligoni delle 20 Regioni Italiane */}
+              {ITALIAN_REGIONS.map((reg) => {
+                const countInReg = structuresByRegion.get(reg.id)?.length ?? 0;
+                const isSelected = activeRegion?.id === reg.id;
+                const isHovered = hoveredRegionId === reg.id;
+
+                let fill = '#ffffff';
+                let stroke = '#cfc7b8';
+                let strokeWidth = 1.15 * uiScale;
+
+                if (activeRegion) {
+                  if (isSelected) {
+                    fill = '#e9f2e6';
+                    stroke = '#2e5a27';
+                    strokeWidth = 2.4 * uiScale;
+                  } else {
+                    fill = '#efeae1';
+                    stroke = '#dcd5c8';
+                    strokeWidth = 0.85 * uiScale;
+                  }
+                } else {
+                  if (isHovered) {
+                    fill = '#dde8da';
+                    stroke = '#2e5a27';
+                    strokeWidth = 1.8;
+                  } else if (countInReg > 0) {
+                    fill = '#eef4ec';
+                    stroke = '#6f8f69';
+                    strokeWidth = 1.3;
+                  }
+                }
+
+                return (
+                  <g
+                    key={reg.id}
+                    onMouseEnter={() => setHoveredRegionId(reg.id)}
+                    onMouseLeave={() => setHoveredRegionId((prev) => (prev === reg.id ? null : prev))}
+                    onClick={() => {
+                      if (!isSelected) {
+                        handleSelectRegion(reg.id);
+                      }
+                    }}
+                    className="cursor-pointer transition-colors"
+                  >
+                    <path d={reg.path} fill={fill} stroke={stroke} strokeWidth={strokeWidth} />
+                    <title>
+                      {`${reg.name} (${countInReg} ${countInReg === 1 ? 'agriturismo' : 'agriturismi'})`}
+                    </title>
+                  </g>
+                );
+              })}
+
+              {/* Etichette & contatori in vista Nazionale Italia */}
+              {!activeRegion &&
+                ITALIAN_REGIONS.map((reg) => {
+                  const countInReg = structuresByRegion.get(reg.id)?.length ?? 0;
+                  const showLabel = countInReg > 0 || hoveredRegionId === reg.id;
+                  if (!showLabel) return null;
+                  return (
+                    <g
+                      key={`lbl-${reg.id}`}
+                      onClick={() => handleSelectRegion(reg.id)}
+                      className="cursor-pointer"
+                    >
+                      <text
+                        x={reg.labelPoint.x}
+                        y={reg.labelPoint.y - 6}
+                        textAnchor="middle"
+                        className="fill-[#1f261e] text-[10px] font-semibold select-none"
+                      >
+                        {reg.name}
+                      </text>
+                    </g>
+                  );
+                })}
+
+              {/* Segnaposti Città / Province nella Regione Ingrandita */}
+              {activeRegion &&
+                activeRegion.provinces.map((prov) => {
+                  const pt = projectLatLng(prov.lat, prov.lng);
+                  const countInProv = regionStructures.filter(
+                    (s) => s.province === prov.code
+                  ).length;
+                  const isProvSelected = selectedProvince === prov.code;
+                  const markerRadius = (isProvSelected ? 5.2 : 3.6) * uiScale;
+                  const fontSize = 9.5 * uiScale;
+
+                  return (
+                    <g
+                      key={prov.code}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedProvince((prev) => (prev === prov.code ? 'ALL' : prov.code));
+                        setHighlightedStructureId(null);
+                      }}
+                      className="cursor-pointer"
+                    >
+                      <circle
+                        cx={pt.x}
+                        cy={pt.y}
+                        r={markerRadius}
+                        fill={
+                          isProvSelected
+                            ? '#b85d3b'
+                            : countInProv > 0
+                              ? '#2e5a27'
+                              : '#ffffff'
+                        }
+                        stroke={isProvSelected ? '#ffffff' : '#2e5a27'}
+                        strokeWidth={1.3 * uiScale}
+                      />
+                      <text
+                        x={pt.x}
+                        y={pt.y - 7 * uiScale}
+                        textAnchor="middle"
+                        style={{ fontSize: `${fontSize}px` }}
+                        className={`font-semibold select-none ${
+                          isProvSelected ? 'fill-[#94482c]' : 'fill-[#1f261e]'
+                        }`}
+                      >
+                        {prov.name} ({countInProv})
+                      </text>
+                      <title>{`${prov.name} (${prov.code}) · ${countInProv} agriturismi`}</title>
+                    </g>
+                  );
+                })}
+
+              {/* Segnaposti Agriturismi (Italia intera o nella Regione Ingrandita) */}
+              {(activeRegion ? regionStructures : activeStructures).map((agri, idx) => {
+                const coords = getStructureCoords(agri);
+                const projected = projectLatLng(coords.lat, coords.lng);
+                const sameProvIdx = activeStructures
+                  .filter((s) => s.province === agri.province)
+                  .findIndex((s) => s.id === agri.id);
+                const jitterX = (sameProvIdx > 0 ? sameProvIdx * 5 : 0) * uiScale;
+                const jitterY = ((idx % 2) * 3) * uiScale;
+                const cx = projected.x + jitterX;
+                const cy = projected.y + jitterY + (activeRegion ? 6 * uiScale : 0);
+                const isActive =
+                  highlightedStructureId === agri.id ||
+                  (selectedProvince === agri.province && !highlightedStructureId);
+
+                return (
+                  <g
+                    key={agri.id}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleSelectPin(agri);
+                    }}
+                    className="cursor-pointer"
+                  >
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={(isActive ? 7.5 : 5.5) * uiScale}
+                      fill={isActive ? '#b85d3b' : '#2e5a27'}
+                      stroke="#ffffff"
+                      strokeWidth={1.8 * uiScale}
+                    />
+                    {activeRegion && (
+                      <text
+                        x={cx}
+                        y={cy + 13 * uiScale}
+                        textAnchor="middle"
+                        style={{ fontSize: `${8.5 * uiScale}px` }}
+                        className="fill-[#2e5a27] font-semibold select-none"
+                      >
+                        {agri.name}
+                      </text>
+                    )}
+                    <title>{`${agri.name} · ${agri.municipality}`}</title>
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+
+          {/* Pannello laterale: Regioni / Province della regione ingrandita & Strutture */}
+          <div className="space-y-4 lg:col-span-5">
+            {activeRegion ? (
+              <div className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-[#1f261e]">
+                    Città / Province in {activeRegion.name}
+                  </p>
+                  {selectedProvince !== 'ALL' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedProvince('ALL');
+                        setHighlightedStructureId(null);
+                      }}
+                      className="text-[11px] font-medium text-[#2e5a27] hover:underline"
+                    >
+                      Mostra tutta la regione
+                    </button>
+                  )}
+                </div>
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedProvince('ALL');
+                      setHighlightedStructureId(null);
+                    }}
+                    className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                      selectedProvince === 'ALL'
+                        ? 'border-[#2e5a27] bg-[#2e5a27] text-[#faf8f5]'
+                        : 'border-[#e4dfd5] bg-white text-[#596157] hover:bg-[#f3efe8]'
+                    }`}
+                  >
+                    Tutte ({regionStructures.length})
+                  </button>
+                  {activeRegion.provinces.map((prov) => {
+                    const countInProv = regionStructures.filter(
+                      (s) => s.province === prov.code
+                    ).length;
+                    const isSelected = selectedProvince === prov.code;
+                    return (
+                      <button
+                        key={prov.code}
+                        type="button"
+                        onClick={() => {
+                          setSelectedProvince(prov.code);
+                          setHighlightedStructureId(null);
+                        }}
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                          isSelected
+                            ? 'border-[#b85d3b] bg-[#b85d3b] text-[#faf8f5]'
+                            : countInProv > 0
+                              ? 'border-[#2e5a27]/30 bg-white text-[#1f261e] hover:bg-[#eef3ec]'
+                              : 'border-[#e4dfd5] bg-white text-[#596157] hover:bg-[#f3efe8]'
+                        }`}
+                      >
+                        {prov.name} ({countInProv})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3.5">
+                <p className="text-xs font-semibold text-[#1f261e]">
+                  Regioni con strutture attive ({coveredRegionsCount})
+                </p>
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  {ITALIAN_REGIONS.filter(
+                    (reg) => (structuresByRegion.get(reg.id)?.length ?? 0) > 0
+                  ).map((reg) => {
+                    const count = structuresByRegion.get(reg.id)?.length ?? 0;
+                    return (
+                      <button
+                        key={reg.id}
+                        type="button"
+                        onClick={() => handleSelectRegion(reg.id)}
+                        className="rounded-lg border border-[#2e5a27]/30 bg-white px-2.5 py-1 text-xs font-medium text-[#1f261e] hover:bg-[#eef3ec] whitespace-nowrap"
+                      >
+                        {reg.name} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div>
+              <p className="text-xs font-semibold text-[#596157]">
+                {!activeRegion
+                  ? `Tutti i ${activeStructures.length} soci attivi in Italia`
+                  : selectedProvince === 'ALL'
+                    ? `${regionStructures.length} ${
+                        regionStructures.length === 1 ? 'struttura' : 'strutture'
+                      } in ${activeRegion.name}`
+                    : `${mapPanelStructures.length} ${
+                        mapPanelStructures.length === 1 ? 'struttura' : 'strutture'
+                      } a ${activeProvinceLabel}`}
+              </p>
+
+              <div className="mt-2 max-h-80 space-y-2 overflow-y-auto pr-1">
+                {mapPanelStructures.length > 0 ? (
+                  mapPanelStructures.map((agri) => (
+                    <button
+                      key={agri.id}
+                      type="button"
+                      onClick={() => handleSelectPin(agri)}
+                      className={`flex w-full items-center justify-between gap-3 rounded-xl border p-3 text-left transition-colors ${
+                        highlightedStructureId === agri.id
+                          ? 'border-[#b85d3b] bg-[#f9efe9]'
+                          : 'border-[#e4dfd5] bg-[#faf8f5] hover:bg-white'
+                      }`}
+                    >
+                      <div>
+                        <p className="text-xs font-semibold text-[#1f261e]">{agri.name}</p>
+                        <p className="text-[11px] text-[#596157]">
+                          {agri.municipality}
+                          {agri.region ? ` · ${agri.region}` : ''} · € {agri.pricePerNightEur}/notte
+                        </p>
+                      </div>
+                      <span className="font-mono text-[11px] font-semibold text-[#2e5a27] shrink-0">
+                        Vedi →
+                      </span>
+                    </button>
+                  ))
+                ) : (
+                  <div className="rounded-xl border border-dashed border-[#cfc7b8] bg-[#faf8f5] p-4 text-xs text-[#596157]">
+                    <p className="font-medium text-[#1f261e]">
+                      Nessun agriturismo L.A.R. ancora affiliato in{' '}
+                      {activeProvinceLabel ?? activeRegion?.name}.
+                    </p>
+                    <p className="mt-1">
+                      Seleziona un’altra città/provincia sulla cartina ingrandita oppure torna alla vista nazionale.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectRegion(null)}
+                      className="mt-3 rounded-lg border border-[#e4dfd5] bg-white px-3 py-1.5 text-xs font-medium text-[#1f261e] hover:bg-[#f3efe8]"
+                    >
+                      Torna a tutta l’Italia
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -197,11 +729,11 @@ export const ExploreB2CPage: React.FC = () => {
         </div>
       )}
 
-      {/* Filtri Workation / Provincia / Ricerca */}
+      {/* Filtri Workation / Regione & Provincia / Ricerca */}
       <section className="space-y-4">
         <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1 rounded-xl border border-[#e4dfd5] bg-white p-1">
+            <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[#e4dfd5] bg-white p-1">
               <button
                 type="button"
                 onClick={() => setFeatureFilter('all')}
@@ -246,71 +778,131 @@ export const ExploreB2CPage: React.FC = () => {
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cerca comune o specialità..."
-              aria-label="Cerca agriturismo o prodotto tipico"
+              placeholder="Cerca regione, città o specialità..."
+              aria-label="Cerca agriturismo, regione o prodotto tipico"
               className="w-full rounded-xl border border-[#e4dfd5] bg-white py-2 pl-9 pr-3 text-sm text-[#1f261e] placeholder:text-[#596157]/70 focus:border-[#2e5a27] focus:outline-none"
             />
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#e4dfd5] bg-white p-1">
-          {PROVINCES.map((prov) => (
-            <button
-              key={prov.code}
-              type="button"
-              onClick={() => setSelectedProvince(prov.code)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                selectedProvince === prov.code
-                  ? 'bg-[#b85d3b] text-[#faf8f5]'
-                  : 'text-[#596157] hover:bg-[#f3efe8] hover:text-[#1f261e]'
-              }`}
-            >
-              {prov.label}
-            </button>
-          ))}
+        {/* Barra Regioni attive / Province della regione selezionata */}
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#e4dfd5] bg-white p-1.5">
+          <button
+            type="button"
+            onClick={() => handleSelectRegion(null)}
+            className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              !activeRegion
+                ? 'bg-[#b85d3b] text-[#faf8f5]'
+                : 'text-[#596157] hover:bg-[#f3efe8] hover:text-[#1f261e]'
+            }`}
+          >
+            Tutta l’Italia
+          </button>
+
+          {!activeRegion
+            ? ITALIAN_REGIONS.filter(
+                (reg) => (structuresByRegion.get(reg.id)?.length ?? 0) > 0
+              ).map((reg) => (
+                <button
+                  key={reg.id}
+                  type="button"
+                  onClick={() => handleSelectRegion(reg.id)}
+                  className="rounded-lg px-3 py-1.5 text-xs font-medium text-[#596157] transition-colors hover:bg-[#f3efe8] hover:text-[#1f261e] whitespace-nowrap shrink-0"
+                >
+                  {reg.name} ({structuresByRegion.get(reg.id)?.length ?? 0})
+                </button>
+              ))
+            : activeRegion.provinces.map((prov) => {
+                const count = regionStructures.filter((s) => s.province === prov.code).length;
+                return (
+                  <button
+                    key={prov.code}
+                    type="button"
+                    onClick={() => {
+                      setSelectedProvince((prev) => (prev === prov.code ? 'ALL' : prov.code));
+                      setHighlightedStructureId(null);
+                    }}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                      selectedProvince === prov.code
+                        ? 'bg-[#b85d3b] text-[#faf8f5]'
+                        : 'text-[#596157] hover:bg-[#f3efe8] hover:text-[#1f261e]'
+                    }`}
+                  >
+                    {prov.name} ({count})
+                  </button>
+                );
+              })}
         </div>
 
         {/* Griglia Strutture */}
-        <div className="grid gap-6 md:grid-cols-2">
-          {visibleStructures.map((structure) => {
-            const testResult = testedIds[structure.id];
-            const isTesting = testingId === structure.id;
+        {visibleStructures.length === 0 ? (
+          <div className="rounded-2xl border border-[#e4dfd5] bg-white p-8 text-center">
+            <p className="font-serif text-lg font-semibold text-[#1f261e]">
+              Nessun agriturismo corrisponde ai filtri selezionati
+            </p>
+            <p className="mt-1 text-sm text-[#596157]">
+              Prova a cambiare città/provincia o torna alla visualizzazione completa dell’Italia.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                handleSelectRegion(null);
+                setFeatureFilter('all');
+                setSearchQuery('');
+              }}
+              className="mt-4 rounded-lg bg-[#2e5a27] px-4 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c]"
+            >
+              Mostra tutta l’Italia
+            </button>
+          </div>
+        ) : (
+          <div className="grid gap-6 md:grid-cols-2">
+            {visibleStructures.map((structure) => {
+              const testResult = testedIds[structure.id];
+              const isTesting = testingId === structure.id;
+              const isHighlighted = highlightedStructureId === structure.id;
+              const resolvedRegion =
+                structure.region || getRegionForProvince(structure.province)?.name || '';
 
-            return (
-              <article
-                key={structure.id}
-                className="flex flex-col justify-between overflow-hidden rounded-2xl border border-[#e4dfd5] bg-white"
-              >
-                <div>
-                  <div className="aspect-[16/10] w-full overflow-hidden border-b border-[#e4dfd5] bg-[#f3efe8]">
-                    {structure.imageUrl ? (
-                      <img
-                        src={structure.imageUrl}
-                        alt={structure.name}
-                        referrerPolicy="no-referrer"
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#eef3ec] to-[#f9efe9] p-6 text-center">
-                        <Sprout className="h-9 w-9 text-[#2e5a27]" />
-                        <p className="mt-2 font-serif text-lg font-semibold text-[#1f261e]">
-                          {structure.name}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="p-6">
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#596157]">
-                      <span className="inline-flex items-center gap-1 font-medium text-[#b85d3b]">
-                        <MapPin className="h-3.5 w-3.5" />
-                        {structure.municipality}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span className="tabular-nums">{structure.roomsTotal} camere</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{structure.certifications[0]}</span>
+              return (
+                <article
+                  id={`structure-card-${structure.id}`}
+                  key={structure.id}
+                  className={`flex flex-col justify-between overflow-hidden rounded-2xl border bg-white ${
+                    isHighlighted ? 'border-[#b85d3b] ring-2 ring-[#b85d3b]/20' : 'border-[#e4dfd5]'
+                  }`}
+                >
+                  <div>
+                    <div className="aspect-[16/10] w-full overflow-hidden border-b border-[#e4dfd5] bg-[#f3efe8]">
+                      {structure.imageUrl ? (
+                        <img
+                          src={structure.imageUrl}
+                          alt={structure.name}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#eef3ec] to-[#f9efe9] p-6 text-center">
+                          <Sprout className="h-9 w-9 text-[#2e5a27]" />
+                          <p className="mt-2 font-serif text-lg font-semibold text-[#1f261e]">
+                            {structure.name}
+                          </p>
+                        </div>
+                      )}
                     </div>
+
+                    <div className="p-6">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#596157]">
+                        <span className="inline-flex items-center gap-1 font-medium text-[#b85d3b]">
+                          <MapPin className="h-3.5 w-3.5" />
+                          {structure.municipality}
+                          {resolvedRegion ? ` · ${resolvedRegion}` : ''}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">{structure.roomsTotal} camere</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{structure.certifications[0]}</span>
+                      </div>
 
                     <h2 className="mt-2 font-serif text-xl font-semibold text-[#1f261e]">
                       {structure.name}
@@ -403,7 +995,8 @@ export const ExploreB2CPage: React.FC = () => {
               </article>
             );
           })}
-        </div>
+          </div>
+        )}
       </section>
 
       {/* Modale Prenotazione Diretta 0% OTA */}
@@ -413,7 +1006,7 @@ export const ExploreB2CPage: React.FC = () => {
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-[#e4dfd5] bg-[#faf8f5] p-6 shadow-xl">
+          <div className="w-full max-w-lg rounded-2xl border border-[#e4dfd5] bg-[#faf8f5] p-6 shadow-xl max-h-[92vh] overflow-y-auto">
             <div className="flex items-start justify-between gap-4 border-b border-[#e4dfd5] pb-4">
               <div>
                 <p className="text-xs font-medium text-[#b85d3b]">
@@ -458,28 +1051,49 @@ export const ExploreB2CPage: React.FC = () => {
                 })}
               </div>
 
+              <div>
+                <label className="block text-xs font-medium text-[#1f261e]">Nome e Cognome</label>
+                <input
+                  required
+                  type="text"
+                  value={guestName}
+                  onChange={(e) => setGuestName(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-sm"
+                />
+              </div>
+
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-medium text-[#1f261e]">Nome e Cognome</label>
+                  <label className="block text-xs font-medium text-[#1f261e]">
+                    Email contatto (per PIN)
+                  </label>
                   <input
-                    required
-                    type="text"
-                    value={guestName}
-                    onChange={(e) => setGuestName(e.target.value)}
+                    type="email"
+                    value={guestEmail}
+                    onChange={(e) => setGuestEmail(e.target.value)}
+                    placeholder="nome@esempio.it"
                     className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-[#1f261e]">Email contatto</label>
+                  <label className="block text-xs font-medium text-[#1f261e]">
+                    Cellulare contatto (o Email)
+                  </label>
                   <input
-                    required
-                    type="email"
-                    value={guestEmail}
-                    onChange={(e) => setGuestEmail(e.target.value)}
+                    type="tel"
+                    value={guestPhone}
+                    onChange={(e) => setGuestPhone(e.target.value)}
+                    placeholder="+39 348 ..."
                     className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-sm"
                   />
                 </div>
               </div>
+
+              {contactError && (
+                <p className="rounded-lg bg-[#f9efe9] px-3 py-2 text-xs text-[#94482c]">
+                  {contactError}
+                </p>
+              )}
 
               <div className="grid gap-4 sm:grid-cols-3">
                 <div>
@@ -557,7 +1171,7 @@ export const ExploreB2CPage: React.FC = () => {
 
               <div className="rounded-xl border border-[#e4dfd5] bg-white p-3 text-[11px] leading-relaxed text-[#596157]">
                 <strong className="text-[#1f261e]">Cosa significa «senza commissioni OTA»?</strong>{' '}
-                Le OTA (Online Travel Agencies) sono portali esterni che trattengono il 15–20% di commissione. Qui prenoti direttamente con l’agriturismo a prezzo trasparente e ricevi il 5% di cashback Fidelity.
+                Le OTA (Online Travel Agencies) sono portali esterni che trattengono il 15–20% di commissione. Qui prenoti direttamente con l’agriturismo a prezzo trasparente, lasci un recapito per ricevere il PIN dopo il check-in e ottieni il 5% di cashback Fidelity.
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-2">

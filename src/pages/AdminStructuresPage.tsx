@@ -1,19 +1,25 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Check, Database, Plus, X } from 'lucide-react';
 import { useLar } from '../context/LarContext';
-import type { Agriturismo, AgriturismoStatus, EmiliaProvince } from '../types/lar';
+import { ITALIAN_REGIONS, getProvinceInfo } from '../data/italyRegionsMap';
+import type { Agriturismo, AgriturismoStatus } from '../types/lar';
 
 export const AdminStructuresPage: React.FC = () => {
   const { appState, updateAgriturismoStatus, updateAgriturismoRag, addAgriturismo } = useLar();
   const [showAddForm, setShowAddForm] = useState(false);
   const [name, setName] = useState('');
-  const [province, setProvince] = useState<EmiliaProvince>('BO');
+  const [selectedRegionId, setSelectedRegionId] = useState<string>('emilia-romagna');
+  const [province, setProvince] = useState<string>('BO');
   const [municipality, setMunicipality] = useState('');
   const [ownerName, setOwnerName] = useState('');
   const [roomsTotal, setRoomsTotal] = useState(6);
   const [annualFeeEur, setAnnualFeeEur] = useState(650);
   const [pricePerNightEur, setPricePerNightEur] = useState(115);
   const [description, setDescription] = useState('');
+
+  const availableProvinces = useMemo(() => {
+    return ITALIAN_REGIONS.find((r) => r.id === selectedRegionId)?.provinces ?? [];
+  }, [selectedRegionId]);
 
   // Editor RAG per singola struttura
   const [editingRagTarget, setEditingRagTarget] = useState<Agriturismo | null>(null);
@@ -57,8 +63,12 @@ export const AdminStructuresPage: React.FC = () => {
   const handleCreate = (event: React.FormEvent) => {
     event.preventDefault();
     if (!name.trim() || !municipality.trim() || !ownerName.trim()) return;
+    const regionObj = ITALIAN_REGIONS.find((r) => r.id === selectedRegionId);
+    const provInfo = getProvinceInfo(province);
+    const regionName = provInfo?.regionName ?? regionObj?.name ?? 'Italia';
     addAgriturismo({
       name: name.trim(),
+      region: regionName,
       province,
       municipality: `${municipality.trim()} (${province})`,
       ownerName: ownerName.trim(),
@@ -67,7 +77,7 @@ export const AdminStructuresPage: React.FC = () => {
       pricePerNightEur,
       description:
         description.trim() ||
-        'Nuova struttura agrituristica aderente alla rete L.A.R. Emilia-Romagna.',
+        `Nuova struttura agrituristica in ${regionName} aderente alla rete nazionale L.A.R.`,
     });
     setName('');
     setMunicipality('');
@@ -122,7 +132,7 @@ export const AdminStructuresPage: React.FC = () => {
               <X className="h-4 w-4" />
             </button>
           </div>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <label className="block text-xs font-medium text-[#1f261e]">Nome struttura</label>
               <input
@@ -135,6 +145,39 @@ export const AdminStructuresPage: React.FC = () => {
               />
             </div>
             <div>
+              <label className="block text-xs font-medium text-[#1f261e]">Regione</label>
+              <select
+                value={selectedRegionId}
+                onChange={(e) => {
+                  const nextRegionId = e.target.value;
+                  setSelectedRegionId(nextRegionId);
+                  const firstProv = ITALIAN_REGIONS.find((r) => r.id === nextRegionId)?.provinces[0];
+                  if (firstProv) setProvince(firstProv.code);
+                }}
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+              >
+                {ITALIAN_REGIONS.map((reg) => (
+                  <option key={reg.id} value={reg.id}>
+                    {reg.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#1f261e]">Provincia</label>
+              <select
+                value={province}
+                onChange={(e) => setProvince(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+              >
+                {availableProvinces.map((prov) => (
+                  <option key={prov.code} value={prov.code}>
+                    {prov.name} ({prov.code})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
               <label className="block text-xs font-medium text-[#1f261e]">Comune</label>
               <input
                 required
@@ -144,21 +187,6 @@ export const AdminStructuresPage: React.FC = () => {
                 placeholder="Es. Bentivoglio"
                 className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
               />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#1f261e]">Provincia</label>
-              <select
-                value={province}
-                onChange={(e) => setProvince(e.target.value as EmiliaProvince)}
-                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
-              >
-                <option value="BO">BO</option>
-                <option value="MO">MO</option>
-                <option value="FE">FE</option>
-                <option value="RA">RA</option>
-                <option value="PR">PR</option>
-                <option value="PC">PC</option>
-              </select>
             </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-4">

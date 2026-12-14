@@ -9,7 +9,6 @@ import { AccessDeniedPage } from './pages/AccessDeniedPage';
 import { AdminConsolePage } from './pages/AdminConsolePage';
 import { AdminSecurityPage } from './pages/AdminSecurityPage';
 import { AdminStructuresPage } from './pages/AdminStructuresPage';
-import { CircularEconomyPage } from './pages/CircularEconomyPage';
 import { ConciergePage } from './pages/ConciergePage';
 import { CopilotGestorePage } from './pages/CopilotGestorePage';
 import { CryptoVaultPage } from './pages/CryptoVaultPage';
@@ -34,7 +33,6 @@ import { QuantumRoutingPage } from './pages/QuantumRoutingPage';
 import { RegionalPrevalencePage } from './pages/RegionalPrevalencePage';
 import { SecureVaultChatPage } from './pages/SecureVaultChatPage';
 import { SelfCheckInPage } from './pages/SelfCheckInPage';
-import { SharedWarehousePage } from './pages/SharedWarehousePage';
 import { SmartEnergyPage } from './pages/SmartEnergyPage';
 import { StaffShiftsPage } from './pages/StaffShiftsPage';
 import type { UserRole } from './types/lar';
@@ -181,11 +179,7 @@ const AppRoutes: React.FC = () => {
         />
         <Route
           path="/economia-circolare"
-          element={
-            <RequireRole allowed={['admin', 'member', 'staff']}>
-              <CircularEconomyPage />
-            </RequireRole>
-          }
+          element={<Navigate to="/rete-associati" replace />}
         />
         <Route
           path="/smart-energy"
@@ -213,16 +207,12 @@ const AppRoutes: React.FC = () => {
         />
         <Route
           path="/magazzino-condiviso"
-          element={
-            <RequireRole allowed={['admin', 'member', 'staff']}>
-              <SharedWarehousePage />
-            </RequireRole>
-          }
+          element={<Navigate to="/rete-associati" replace />}
         />
         <Route
           path="/percorsi-quantum"
           element={
-            <RequireRole allowed={['admin', 'member', 'staff']}>
+            <RequireRole allowed={['admin', 'staff']}>
               <QuantumRoutingPage />
             </RequireRole>
           }
@@ -246,7 +236,7 @@ const AppRoutes: React.FC = () => {
         <Route
           path="/crittografia-e2e"
           element={
-            <RequireRole allowed={['admin', 'member', 'staff']}>
+            <RequireRole allowed={['admin']}>
               <CryptoVaultPage />
             </RequireRole>
           }
@@ -254,7 +244,7 @@ const AppRoutes: React.FC = () => {
         <Route
           path="/secure-vault"
           element={
-            <RequireRole allowed={['admin', 'member', 'staff']}>
+            <RequireRole allowed={['admin']}>
               <SecureVaultChatPage />
             </RequireRole>
           }
@@ -278,7 +268,7 @@ const AppRoutes: React.FC = () => {
         <Route
           path="/checkin-ospite"
           element={
-            <RequireRole allowed={['admin', 'member', 'guest']}>
+            <RequireRole allowed={['admin', 'guest']}>
               <SelfCheckInPage />
             </RequireRole>
           }
@@ -286,7 +276,7 @@ const AppRoutes: React.FC = () => {
         <Route
           path="/menu-qr"
           element={
-            <RequireRole allowed={['admin', 'member', 'staff', 'guest']}>
+            <RequireRole allowed={['admin', 'guest']}>
               <MenuQrPassportsPage />
             </RequireRole>
           }

@@ -11,6 +11,7 @@ export interface DbReservationRow {
   kind: BookingKind;
   guest_name: string;
   guest_email: string | null;
+  guest_phone: string | null;
   check_in: string;
   check_out: string;
   guests_count: number;
@@ -53,6 +54,7 @@ export async function listReservations(tenant: TenantQueryContext): Promise<DbRe
               r.kind,
               r.guest_name,
               r.guest_email,
+              r.guest_phone,
               r.check_in::text,
               r.check_out::text,
               r.guests_count,
@@ -80,11 +82,13 @@ export async function createReservation(input: {
   kind?: BookingKind;
   guestName: string;
   guestEmail: string | null;
+  guestPhone?: string | null;
   checkIn: string;
   checkOut: string;
   guestsCount?: number;
   experienceSelected?: string;
   totalEur?: number;
+  status?: BookingStatus;
 }): Promise<DbReservationRow> {
   const structureUuid = await resolveStructureUuid(input.structureId);
   if (!structureUuid) {
@@ -93,11 +97,11 @@ export async function createReservation(input: {
 
   const result = await queryDb<DbReservationRow>(
     `INSERT INTO reservations (
-      external_code, structure_id, kind, guest_name, guest_email,
-      check_in, check_out, guests_count, experience_selected, total_eur
+      external_code, structure_id, kind, guest_name, guest_email, guest_phone,
+      check_in, check_out, guests_count, experience_selected, total_eur, status
     )
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-    RETURNING id, external_code, structure_id, kind, guest_name, guest_email,
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+    RETURNING id, external_code, structure_id, kind, guest_name, guest_email, guest_phone,
               check_in::text, check_out::text, guests_count, experience_selected,
               total_eur::text, pin_hash, smart_lock_pin_display,
               smart_lock_expires_at::text, check_in_status, document_type,
@@ -108,11 +112,13 @@ export async function createReservation(input: {
       input.kind ?? 'camera',
       input.guestName,
       input.guestEmail,
+      input.guestPhone ?? null,
       input.checkIn,
       input.checkOut,
       input.guestsCount ?? 2,
       input.experienceSelected ?? '',
       input.totalEur ?? 0,
+      input.status ?? 'in_attesa',
     ]
   );
   return result.rows[0];
@@ -129,7 +135,7 @@ export async function requestReservationCheckIn(input: {
          document_type = $2,
          document_number_masked = $3
      WHERE id::text = $1 OR external_code = $1
-     RETURNING id, external_code, structure_id, kind, guest_name, guest_email,
+     RETURNING id, external_code, structure_id, kind, guest_name, guest_email, guest_phone,
                check_in::text, check_out::text, guests_count, experience_selected,
                total_eur::text, pin_hash, smart_lock_pin_display,
                smart_lock_expires_at::text, check_in_status, document_type,
@@ -155,7 +161,7 @@ export async function updateReservationStatus(
          smart_lock_expires_at = COALESCE($5::timestamptz, smart_lock_expires_at),
          check_in_status = COALESCE($6, check_in_status)
      WHERE id::text = $1 OR external_code = $1
-     RETURNING id, external_code, structure_id, kind, guest_name, guest_email,
+     RETURNING id, external_code, structure_id, kind, guest_name, guest_email, guest_phone,
                check_in::text, check_out::text, guests_count, experience_selected,
                total_eur::text, pin_hash, smart_lock_pin_display,
                smart_lock_expires_at::text, check_in_status, document_type,

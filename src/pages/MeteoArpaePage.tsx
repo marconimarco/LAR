@@ -18,7 +18,8 @@ import { useLar } from '../context/LarContext';
 import { ARPAE_WEATHER_ALERTS } from '../data/seedData';
 import { callAI } from '../services/aiService';
 import { publicFetchJson } from '../services/apiClient';
-import type { ArpaeAlertLevel, ArpaeWeatherAlert, DamagePhotoRecord, EmiliaProvince } from '../types/lar';
+import type { ArpaeAlertLevel, ArpaeWeatherAlert, DamagePhotoRecord } from '../types/lar';
+import { getStructureCoords } from '../utils/quboSolver';
 
 interface LiveWeatherStation extends ArpaeWeatherAlert {
   currentTempC?: number;
@@ -32,15 +33,6 @@ interface LiveWeatherStation extends ArpaeWeatherAlert {
   pm10?: number;
   pollenLabel?: string;
 }
-
-const PROVINCE_COORDS: Record<EmiliaProvince, { lat: number; lng: number }> = {
-  BO: { lat: 44.64812, lng: 11.37584 },
-  MO: { lat: 44.59684, lng: 11.05321 },
-  FE: { lat: 44.6149, lng: 11.8364 },
-  RA: { lat: 44.2229, lng: 11.7731 },
-  PR: { lat: 44.8664, lng: 10.0612 },
-  PC: { lat: 44.8492, lng: 9.8734 },
-};
 
 const ALERT_BADGE_STYLES: Record<ArpaeAlertLevel, string> = {
   verde: 'bg-[#eef3ec] text-[#2e5a27] border-[#2e5a27]/30',
@@ -114,9 +106,10 @@ export const MeteoArpaePage: React.FC = () => {
   const [notes, setNotes] = useState<string>('');
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
   const [photoFileName, setPhotoFileName] = useState<string | null>(null);
+  const defaultCoords = getStructureCoords(defaultStructure);
   const [coords, setCoords] = useState<{ lat: number; lng: number; label: string }>({
-    lat: PROVINCE_COORDS[defaultStructure.province].lat,
-    lng: PROVINCE_COORDS[defaultStructure.province].lng,
+    lat: defaultCoords.lat,
+    lng: defaultCoords.lng,
     label: `Coordinate Podere ${defaultStructure.province}`,
   });
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
@@ -185,7 +178,7 @@ Genera una checklist operativa preventiva di 4 punti chiari per proteggere coltu
   };
 
   const handleDetectGps = () => {
-    const fallback = PROVINCE_COORDS[selectedStructure.province];
+    const fallback = getStructureCoords(selectedStructure);
     if (!('geolocation' in navigator)) {
       setCoords({
         lat: fallback.lat,
@@ -303,9 +296,10 @@ Genera una checklist operativa preventiva di 4 punti chiari per proteggere coltu
               setSelectedStructureId(nextId);
               const found = appState.agriturismi.find((a) => a.id === nextId);
               if (found) {
+                const nextCoords = getStructureCoords(found);
                 setCoords({
-                  lat: PROVINCE_COORDS[found.province].lat,
-                  lng: PROVINCE_COORDS[found.province].lng,
+                  lat: nextCoords.lat,
+                  lng: nextCoords.lng,
                   label: `Coordinate Podere ${found.province}`,
                 });
               }
