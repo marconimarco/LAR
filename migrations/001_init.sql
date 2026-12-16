@@ -149,7 +149,7 @@ ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS suggested_wine_id TEXT NOT NULL 
 CREATE TABLE IF NOT EXISTS iso_audits (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   structure_id UUID NOT NULL REFERENCES structures(id) ON DELETE CASCADE,
-  iso_standard TEXT NOT NULL CHECK (iso_standard IN ('ISO_21401', 'ISO_22000', 'ISO_9001')),
+  iso_standard TEXT NOT NULL CHECK (iso_standard IN ('ISO_21401', 'ISO_22000', 'ISO_9001', 'ISO_14001')),
   score INT NOT NULL CHECK (score >= 0 AND score <= 100),
   findings JSONB NOT NULL DEFAULT '{}'::jsonb,
   draft_manual TEXT NOT NULL DEFAULT '',

@@ -3,13 +3,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { INITIAL_AGRITURISMI, INITIAL_APP_STATE, INITIAL_BOOKINGS, MENU_DISHES } from '../data/seedData.ts';
-import { getDbPool, isDatabaseConfigured, verifyDatabaseConnection } from './db.ts';
+import {
+  executeSqlScript,
+  isDatabaseConfigured,
+  queryDb,
+  verifyDatabaseConnection,
+} from './db.ts';
+import { seedOperationalTablesIfEmpty } from './repositories/larModules.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export async function runMigrationsAndSeed(): Promise<{
   migrated: boolean;
+  driver: 'neon-serverless' | 'pg-pool' | 'none';
   tables: string[];
   seededStructures: number;
   error?: string;
@@ -17,25 +24,30 @@ export async function runMigrationsAndSeed(): Promise<{
   if (!isDatabaseConfigured()) {
     return {
       migrated: false,
+      driver: 'none',
       tables: [],
       seededStructures: 0,
       error: 'DATABASE_URL non configurata nell’ambiente.',
     };
   }
 
-  const pool = getDbPool();
-  const migrationPath = path.resolve(__dirname, '../../migrations/001_init.sql');
-  const sql = fs.readFileSync(migrationPath, 'utf8');
+  const migration001Path = path.resolve(__dirname, '../../migrations/001_init.sql');
+  const migration002Path = path.resolve(__dirname, '../../migrations/002_lar_modules.sql');
+  const sql001 = fs.readFileSync(migration001Path, 'utf8');
+  const sql002 = fs.existsSync(migration002Path) ? fs.readFileSync(migration002Path, 'utf8') : '';
 
-  await pool.query(sql);
+  await executeSqlScript(sql001);
+  if (sql002) {
+    await executeSqlScript(sql002);
+  }
 
   let seededStructures = 0;
-  const countRes = await pool.query<{ total: string }>('SELECT COUNT(*)::text AS total FROM structures');
+  const countRes = await queryDb<{ total: string }>('SELECT COUNT(*)::text AS total FROM structures');
   const existingCount = Number(countRes.rows[0]?.total ?? 0);
 
   const slugToUuid = new Map<string, string>();
   for (const agri of INITIAL_AGRITURISMI) {
-    const inserted = await pool.query<{ id: string }>(
+    const inserted = await queryDb<{ id: string }>(
       `INSERT INTO structures (
         slug, name, region, province, address, municipality, owner_name, status,
         rooms_total, rooms_occupied, annual_fee_eur, fee_paid, monthly_revenue_eur,
@@ -80,11 +92,10 @@ export async function runMigrationsAndSeed(): Promise<{
   }
 
   if (existingCount === 0) {
-
     for (const dish of MENU_DISHES) {
       const structureUuid = slugToUuid.get(dish.agriturismoId);
       if (!structureUuid) continue;
-      await pool.query(
+      await queryDb(
         `INSERT INTO menu_items (
           structure_id, course, name, description, title_json, description_json,
           allergens, price_cents, suggested_wine_id, language
@@ -107,7 +118,7 @@ export async function runMigrationsAndSeed(): Promise<{
     for (const booking of INITIAL_BOOKINGS) {
       const structureUuid = slugToUuid.get(booking.agriturismoId);
       if (!structureUuid) continue;
-      await pool.query(
+      await queryDb(
         `INSERT INTO reservations (
           external_code, structure_id, kind, guest_name, guest_email, guest_phone,
           check_in, check_out, guests_count, experience_selected, total_eur,
@@ -134,11 +145,11 @@ export async function runMigrationsAndSeed(): Promise<{
     }
   }
 
-  const docsCountRes = await pool.query<{ total: string }>('SELECT COUNT(*)::text AS total FROM copilot_docs');
+  const docsCountRes = await queryDb<{ total: string }>('SELECT COUNT(*)::text AS total FROM copilot_docs');
   const existingDocsCount = Number(docsCountRes.rows[0]?.total ?? 0);
   if (existingDocsCount === 0) {
     for (const doc of INITIAL_APP_STATE.copilotDocs) {
-      await pool.query(
+      await queryDb(
         `INSERT INTO copilot_docs (
           external_id, topic_type, target_name, title, content, updated_by, updated_at
         )
@@ -157,9 +168,12 @@ export async function runMigrationsAndSeed(): Promise<{
     }
   }
 
+  await seedOperationalTablesIfEmpty();
+
   const health = await verifyDatabaseConnection();
   return {
     migrated: health.connected,
+    driver: health.driver,
     tables: health.tables,
     seededStructures,
     error: health.error,
@@ -174,11 +188,11 @@ const isDirectExecution =
 if (isDirectExecution) {
   runMigrationsAndSeed()
     .then((result) => {
-      console.log('Risultato migrazione PostgreSQL:', JSON.stringify(result, null, 2));
+      console.log('Risultato migrazione PostgreSQL Neon:', JSON.stringify(result, null, 2));
       process.exit(result.migrated ? 0 : 1);
     })
     .catch((err) => {
-      console.error('Migrazione PostgreSQL fallita:', err);
+      console.error('Migrazione PostgreSQL Neon fallita:', err);
       process.exit(1);
     });
 }

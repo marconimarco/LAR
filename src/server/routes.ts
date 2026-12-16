@@ -50,12 +50,56 @@ import {
   updateUserTwoFactorStatus,
 } from './repositories/users.ts';
 import {
+  deleteComplianceRecord,
+  insertAcademyCompletion,
+  insertAdoption,
+  insertEnergyReading,
+  listAcademyCompletions,
+  listAcademyCourses,
+  listAdoptableProjects,
+  listAdoptions,
+  listComplianceRecords,
+  listEnergyReadings,
+  listEquipmentBookings,
+  listFieldLogs,
+  listGiftCards,
+  listMaintenanceItems,
+  listNetworkExchanges,
+  listSurplusListings,
+  listWorkspaceSlices,
+  redeemGiftCardByCode,
+  upsertAcademyCourse,
+  upsertAdoptableProject,
+  upsertComplianceRecord,
+  upsertEquipmentBooking,
+  upsertFieldLog,
+  upsertGiftCard,
+  upsertMaintenanceItem,
+  upsertNetworkExchange,
+  upsertSurplusListing,
+  upsertWorkspaceSlice,
+} from './repositories/larModules.ts';
+import {
   createVaultMessage,
   listActiveVaultMessages,
   purgeExpiredVaultMessages,
 } from './repositories/vault.ts';
 
 import { getProvinceInfo, getRegionForProvince } from '../data/italyRegionsMap.ts';
+import type {
+  AcademyCompletion,
+  AcademyCourse,
+  AdoptableProject,
+  AdoptionKind,
+  EnergyReading,
+  EquipmentBooking,
+  FieldLogEntry,
+  GiftCard,
+  MaintenanceScheduleItem,
+  NetworkExchange,
+  SurplusUrgencyListing,
+  UserAdoption,
+} from '../types/lar.ts';
 
 const VALID_ROLES = new Set<UserRole>(['admin', 'member', 'staff', 'guest']);
 const VALID_PROVINCE_CODE = /^[A-Z]{2}$/;
@@ -68,6 +112,33 @@ const VALID_CHECKIN_STATUS = new Set<CheckInApprovalStatus>([
 ]);
 const VALID_ISO_STANDARDS = new Set<IsoStandardCode>(['ISO_21401', 'ISO_22000', 'ISO_9001']);
 const VALID_AI_DECISIONS = new Set<AiDecisionKind>(['approved', 'edited', 'rejected']);
+const VALID_ADOPTION_KINDS = new Set<AdoptionKind>(['Filare', 'Alveare', 'Albero']);
+const VALID_COMPLIANCE_KINDS = new Set([
+  'iso_checklist',
+  'nis2_checklist',
+  'ict_supplier',
+  'nis2_incident',
+  'legal_section',
+] as const);
+const ALLOWED_WORKSPACE_SLICES = new Set([
+  'grants',
+  'grantDossiers',
+  'farmEvents',
+  'damagePhotos',
+  'circularEntries',
+  'prevalenceEntries',
+  'staffShifts',
+  'institutionalRecords',
+  'luggageTransfers',
+  'tableOrders',
+  'reviews',
+  'quantumRoutes',
+  'encryptedDocs',
+  'fidelity',
+  'bookedEventIds',
+  'emergencyCheckedIds',
+  'metaTimestamps',
+]);
 
 function ensureDbOr503(res: Response): boolean {
   if (!isDatabaseConfigured()) {
@@ -106,14 +177,15 @@ function maskDocumentNumber(raw: string): string {
 export function createApiRouter(): Router {
   const router = Router();
 
-  // Diagnostica database (senza esporre segreti)
+  // Diagnostica database (senza esporre segreti o stringa DATABASE_URL)
   router.get('/health', async (_req: Request, res: Response) => {
     const health = await verifyDatabaseConnection();
-    res.status(health.connected ? 200 : 200).json({
+    res.status(200).json({
       ok: true,
       database: {
         configured: health.configured,
         connected: health.connected,
+        driver: health.driver,
         tablesCount: health.tables.length,
         tables: health.tables,
       },
@@ -498,6 +570,156 @@ export function createApiRouter(): Router {
       res.status(200).json({ ok: true, data: mapped });
     } catch (error) {
       handleDbError(res, error, 'public/copilot-docs');
+    }
+  });
+
+  // Catalogo pubblico B2C (progetti agricoli adottabili, eventi, bandi, recensioni pubbliche)
+  router.get('/public/catalog', async (_req: Request, res: Response) => {
+    if (!ensureDbOr503(res)) return;
+    try {
+      const [adoptableProjects, adoptions, giftCards, slices] = await Promise.all([
+        listAdoptableProjects(),
+        listAdoptions(),
+        listGiftCards(),
+        listWorkspaceSlices(),
+      ]);
+      res.status(200).json({
+        ok: true,
+        data: {
+          adoptableProjects,
+          adoptions,
+          giftCards,
+          farmEvents: Array.isArray(slices.farmEvents) ? slices.farmEvents : undefined,
+          grants: Array.isArray(slices.grants) ? slices.grants : undefined,
+          reviews: Array.isArray(slices.reviews) ? slices.reviews : undefined,
+        },
+      });
+    } catch (error) {
+      handleDbError(res, error, 'public/catalog');
+    }
+  });
+
+  // Emissione adozione B2C su Neon PostgreSQL
+  router.post('/public/adoptions', async (req: Request, res: Response) => {
+    if (!ensureDbOr503(res)) return;
+    const body = (req.body ?? {}) as Partial<UserAdoption>;
+    const kind =
+      typeof body.kind === 'string' && VALID_ADOPTION_KINDS.has(body.kind as AdoptionKind)
+        ? (body.kind as AdoptionKind)
+        : 'Filare';
+    const agriturismoId =
+      typeof body.agriturismoId === 'string' ? body.agriturismoId.trim().slice(0, 80) : '';
+    const agriturismoName =
+      typeof body.agriturismoName === 'string' ? body.agriturismoName.trim().slice(0, 140) : '';
+    const adopterName =
+      typeof body.adopterName === 'string' ? body.adopterName.trim().slice(0, 120) : '';
+
+    if (!agriturismoId || !adopterName) {
+      res.status(400).json({ ok: false, error: 'Struttura e nominativo adottante obbligatori.' });
+      return;
+    }
+
+    try {
+      const created = await insertAdoption({
+        id:
+          typeof body.id === 'string' && body.id.trim()
+            ? body.id.trim().slice(0, 64)
+            : `ADO-${Date.now().toString(36).toUpperCase()}`,
+        certificateCode:
+          typeof body.certificateCode === 'string' && body.certificateCode.trim()
+            ? body.certificateCode.trim().slice(0, 64)
+            : `CERT-LAR-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
+        kind,
+        agriturismoId,
+        agriturismoName: agriturismoName || agriturismoId,
+        adopterName,
+        dedication: typeof body.dedication === 'string' ? body.dedication.trim().slice(0, 240) : '',
+        annualContributionEur: Math.max(0, Number(body.annualContributionEur) || 0),
+        rewardIncluded:
+          typeof body.rewardIncluded === 'string' ? body.rewardIncluded.trim().slice(0, 200) : '',
+        createdAt:
+          typeof body.createdAt === 'string' && body.createdAt
+            ? body.createdAt
+            : new Date().toISOString(),
+        synced: true,
+      });
+      res.status(201).json({ ok: true, data: created });
+    } catch (error) {
+      handleDbError(res, error, 'public/adoptions:create');
+    }
+  });
+
+  // Emissione e riscatto Gift Card digitali L.A.R.
+  router.post('/public/gift-cards', async (req: Request, res: Response) => {
+    if (!ensureDbOr503(res)) return;
+    const body = (req.body ?? {}) as Partial<GiftCard>;
+    const amountEur = Math.max(10, Math.min(2500, Number(body.amountEur) || 0));
+    const recipientName =
+      typeof body.recipientName === 'string' ? body.recipientName.trim().slice(0, 120) : '';
+    const senderName =
+      typeof body.senderName === 'string' ? body.senderName.trim().slice(0, 120) : '';
+    const code =
+      typeof body.code === 'string' && body.code.trim()
+        ? body.code.trim().slice(0, 64)
+        : `LAR-GIFT-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+
+    if (!recipientName || !senderName || !Number.isFinite(amountEur)) {
+      res.status(400).json({ ok: false, error: 'Destinatario, mittente e importo obbligatori.' });
+      return;
+    }
+
+    try {
+      const saved = await upsertGiftCard({
+        id:
+          typeof body.id === 'string' && body.id.trim()
+            ? body.id.trim().slice(0, 64)
+            : `GC-${Date.now().toString(36).toUpperCase()}`,
+        code,
+        amountEur,
+        remainingEur:
+          typeof body.remainingEur === 'number' && Number.isFinite(body.remainingEur)
+            ? body.remainingEur
+            : amountEur,
+        recipientName,
+        senderName,
+        message: typeof body.message === 'string' ? body.message.trim().slice(0, 400) : '',
+        agriturismoId:
+          typeof body.agriturismoId === 'string' ? body.agriturismoId.trim().slice(0, 80) : undefined,
+        agriturismoName:
+          typeof body.agriturismoName === 'string'
+            ? body.agriturismoName.trim().slice(0, 140)
+            : undefined,
+        province: typeof body.province === 'string' ? body.province.trim().slice(0, 10) : undefined,
+        region: typeof body.region === 'string' ? body.region.trim().slice(0, 80) : undefined,
+        createdAt:
+          typeof body.createdAt === 'string' && body.createdAt
+            ? body.createdAt
+            : new Date().toISOString(),
+        synced: true,
+      });
+      res.status(201).json({ ok: true, data: saved });
+    } catch (error) {
+      handleDbError(res, error, 'public/gift-cards:create');
+    }
+  });
+
+  router.post('/public/gift-cards/redeem', async (req: Request, res: Response) => {
+    if (!ensureDbOr503(res)) return;
+    const body = (req.body ?? {}) as { code?: unknown };
+    const code = typeof body.code === 'string' ? body.code.trim().slice(0, 64) : '';
+    if (!code) {
+      res.status(400).json({ ok: false, error: 'Codice Gift Card obbligatorio.' });
+      return;
+    }
+    try {
+      const redeemed = await redeemGiftCardByCode(code);
+      if (!redeemed) {
+        res.status(404).json({ ok: false, error: 'Gift Card non trovata o già riscattata.' });
+        return;
+      }
+      res.status(200).json({ ok: true, data: redeemed });
+    } catch (error) {
+      handleDbError(res, error, 'public/gift-cards:redeem');
     }
   });
 
@@ -1375,6 +1597,472 @@ export function createApiRouter(): Router {
         res.status(200).json({ ok: true });
       } catch (error) {
         handleDbError(res, error, 'copilot-docs:delete');
+      }
+    }
+  );
+
+  // Stato completo workspace autenticato da Neon PostgreSQL (filtrato per ruolo RBAC)
+  router.get('/workspace', async (req: AuthRequest, res: Response) => {
+    if (!ensureDbOr503(res)) return;
+    const role = req.principal!.role;
+    try {
+      const [
+        adoptableProjects,
+        adoptions,
+        giftCards,
+        slices,
+        exchanges,
+        surplusListings,
+        energyReadings,
+        fieldLogs,
+        maintenanceItems,
+        equipmentBookings,
+        customAcademyCourses,
+        academyCompletions,
+        compliance,
+        reservations,
+      ] = await Promise.all([
+        listAdoptableProjects(),
+        listAdoptions(),
+        listGiftCards(),
+        listWorkspaceSlices(),
+        role === 'guest' ? Promise.resolve(undefined) : listNetworkExchanges(),
+        role === 'guest' ? Promise.resolve(undefined) : listSurplusListings(),
+        role === 'guest'
+          ? Promise.resolve(undefined)
+          : listEnergyReadings(role === 'member' ? req.principal!.structureId : null),
+        role === 'guest' ? Promise.resolve(undefined) : listFieldLogs(),
+        role === 'guest' ? Promise.resolve(undefined) : listMaintenanceItems(),
+        role === 'guest' ? Promise.resolve(undefined) : listEquipmentBookings(),
+        role === 'guest' ? Promise.resolve(undefined) : listAcademyCourses(),
+        role === 'guest' ? Promise.resolve(undefined) : listAcademyCompletions(),
+        role === 'guest' ? Promise.resolve(undefined) : listComplianceRecords(),
+        listReservations({
+          role: req.principal!.role,
+          structureId: req.principal!.structureId,
+          userEmail: req.principal!.email,
+        }),
+      ]);
+
+      res.status(200).json({
+        ok: true,
+        data: {
+          reservations,
+          adoptableProjects,
+          adoptions,
+          giftCards,
+          exchanges,
+          surplusListings,
+          energyReadings,
+          fieldLogs,
+          maintenanceItems,
+          equipmentBookings,
+          customAcademyCourses,
+          academyCompletions,
+          compliance,
+          slices:
+            role === 'guest'
+              ? {
+                  grants: slices.grants,
+                  farmEvents: slices.farmEvents,
+                  reviews: slices.reviews,
+                  fidelity: slices.fidelity,
+                }
+              : slices,
+        },
+      });
+    } catch (error) {
+      handleDbError(res, error, 'workspace:get');
+    }
+  });
+
+  router.put(
+    '/workspace/slice',
+    requireRole(['admin', 'member', 'staff']),
+    async (req: AuthRequest, res: Response) => {
+      if (!ensureDbOr503(res)) return;
+      const body = (req.body ?? {}) as { moduleKey?: unknown; payload?: unknown };
+      const moduleKey = typeof body.moduleKey === 'string' ? body.moduleKey.trim() : '';
+      if (!ALLOWED_WORKSPACE_SLICES.has(moduleKey) || body.payload === undefined) {
+        res.status(400).json({ ok: false, error: 'Modulo workspace non valido.' });
+        return;
+      }
+      try {
+        await upsertWorkspaceSlice(moduleKey, body.payload, req.principal!.email || 'user');
+        res.status(200).json({ ok: true });
+      } catch (error) {
+        handleDbError(res, error, 'workspace:slice');
+      }
+    }
+  );
+
+  // Scambi & Eccedenze di rete
+  router.post(
+    '/exchanges',
+    requireRole(['admin', 'member']),
+    async (req: AuthRequest, res: Response) => {
+      if (!ensureDbOr503(res)) return;
+      const body = (req.body ?? {}) as Partial<NetworkExchange>;
+      if (!body.id || !body.fromAgriturismo || !body.toAgriturismo || !body.product) {
+        res.status(400).json({ ok: false, error: 'Dati scambio incompleti.' });
+        return;
+      }
+      try {
+        const saved = await upsertNetworkExchange({
+          id: String(body.id).slice(0, 64),
+          fromAgriturismo: String(body.fromAgriturismo).slice(0, 140),
+          toAgriturismo: String(body.toAgriturismo).slice(0, 140),
+          product: String(body.product).slice(0, 160),
+          quantity: Math.max(0, Number(body.quantity) || 0),
+          unit: typeof body.unit === 'string' ? body.unit.slice(0, 24) : 'kg',
+          estimatedValueEur: Math.max(0, Number(body.estimatedValueEur) || 0),
+          status:
+            body.status === 'in_transito' || body.status === 'consegnato'
+              ? body.status
+              : 'richiesto',
+          requestedAt:
+            typeof body.requestedAt === 'string' && body.requestedAt
+              ? body.requestedAt
+              : new Date().toISOString(),
+          synced: true,
+        });
+        res.status(201).json({ ok: true, data: saved });
+      } catch (error) {
+        handleDbError(res, error, 'exchanges:upsert');
+      }
+    }
+  );
+
+  router.post(
+    '/surplus',
+    requireRole(['admin', 'member']),
+    async (req: AuthRequest, res: Response) => {
+      if (!ensureDbOr503(res)) return;
+      const body = (req.body ?? {}) as Partial<SurplusUrgencyListing>;
+      if (!body.id || !body.agriturismoId || !body.productName) {
+        res.status(400).json({ ok: false, error: 'Dati annuncio scambi incompleti.' });
+        return;
+      }
+      try {
+        const saved = await upsertSurplusListing({
+          id: String(body.id).slice(0, 64),
+          listingType: body.listingType === 'urgenza' ? 'urgenza' : 'eccedenza',
+          agriturismoId: String(body.agriturismoId).slice(0, 80),
+          agriturismoName: String(body.agriturismoName || body.agriturismoId).slice(0, 140),
+          province: typeof body.province === 'string' ? body.province.slice(0, 10) : '',
+          productName: String(body.productName).slice(0, 160),
+          category: (body.category as SurplusUrgencyListing['category']) || 'Ortofrutta',
+          quantity: Math.max(0, Number(body.quantity) || 0),
+          unit: typeof body.unit === 'string' ? body.unit.slice(0, 24) : 'kg',
+          expiryDate: typeof body.expiryDate === 'string' ? body.expiryDate.slice(0, 40) : '',
+          pickupWindow: typeof body.pickupWindow === 'string' ? body.pickupWindow.slice(0, 120) : '',
+          status:
+            body.status === 'prenotato' || body.status === 'completato' ? body.status : 'aperto',
+          claimedByStructure:
+            typeof body.claimedByStructure === 'string'
+              ? body.claimedByStructure.slice(0, 140)
+              : undefined,
+          notes: typeof body.notes === 'string' ? body.notes.slice(0, 500) : '',
+          createdAt:
+            typeof body.createdAt === 'string' && body.createdAt
+              ? body.createdAt
+              : new Date().toISOString(),
+          synced: true,
+        });
+        res.status(201).json({ ok: true, data: saved });
+      } catch (error) {
+        handleDbError(res, error, 'surplus:upsert');
+      }
+    }
+  );
+
+  // Consumi energetici & bollette
+  router.post(
+    '/energy-readings',
+    requireRole(['admin', 'member']),
+    async (req: AuthRequest, res: Response) => {
+      if (!ensureDbOr503(res)) return;
+      const body = (req.body ?? {}) as Partial<EnergyReading>;
+      if (!body.id || !body.agriturismoId || !body.monthLabel) {
+        res.status(400).json({ ok: false, error: 'Dati lettura consumi incompleti.' });
+        return;
+      }
+      try {
+        const saved = await insertEnergyReading({
+          id: String(body.id).slice(0, 64),
+          agriturismoId: String(body.agriturismoId).slice(0, 80),
+          agriturismoName: String(body.agriturismoName || body.agriturismoId).slice(0, 140),
+          podCode: typeof body.podCode === 'string' ? body.podCode.slice(0, 64) : '',
+          monthLabel: String(body.monthLabel).slice(0, 64),
+          utilityType: body.utilityType ?? 'Elettricità',
+          consumptionUnit: body.consumptionUnit ?? 'kWh',
+          kwhConsumed: Math.max(0, Number(body.kwhConsumed) || 0),
+          kwhProducedSolar: Math.max(0, Number(body.kwhProducedSolar) || 0),
+          kwhSharedCer: Math.max(0, Number(body.kwhSharedCer) || 0),
+          billTotalEur: Math.max(0, Number(body.billTotalEur) || 0),
+          peakAlert: Boolean(body.peakAlert),
+          peakNote: typeof body.peakNote === 'string' ? body.peakNote.slice(0, 400) : '',
+          recordedAt:
+            typeof body.recordedAt === 'string' && body.recordedAt
+              ? body.recordedAt
+              : new Date().toISOString(),
+          synced: true,
+        });
+        res.status(201).json({ ok: true, data: saved });
+      } catch (error) {
+        handleDbError(res, error, 'energy-readings:create');
+      }
+    }
+  );
+
+  // Diario Campagna/Cantina, Manutenzioni & Attrezzature
+  router.post(
+    '/field-logs',
+    requireRole(['admin', 'member']),
+    async (req: AuthRequest, res: Response) => {
+      if (!ensureDbOr503(res)) return;
+      const body = (req.body ?? {}) as Partial<FieldLogEntry>;
+      if (!body.id || !body.agriturismoId || !body.title) {
+        res.status(400).json({ ok: false, error: 'Dati attività campagna/cantina incompleti.' });
+        return;
+      }
+      try {
+        const saved = await upsertFieldLog({
+          id: String(body.id).slice(0, 64),
+          agriturismoId: String(body.agriturismoId).slice(0, 80),
+          agriturismoName: String(body.agriturismoName || body.agriturismoId).slice(0, 140),
+          authorName: String(body.authorName || req.principal!.email).slice(0, 120),
+          authorRole: req.principal!.role,
+          category: (body.category as FieldLogEntry['category']) || 'campagna',
+          title: String(body.title).slice(0, 180),
+          quantityLabel: typeof body.quantityLabel === 'string' ? body.quantityLabel.slice(0, 80) : '',
+          notes: typeof body.notes === 'string' ? body.notes.slice(0, 500) : '',
+          scheduledDate:
+            typeof body.scheduledDate === 'string' ? body.scheduledDate.slice(0, 20) : undefined,
+          completed: Boolean(body.completed),
+          timestamp:
+            typeof body.timestamp === 'string' && body.timestamp
+              ? body.timestamp
+              : new Date().toISOString(),
+          synced: true,
+        });
+        res.status(201).json({ ok: true, data: saved });
+      } catch (error) {
+        handleDbError(res, error, 'field-logs:upsert');
+      }
+    }
+  );
+
+  router.post(
+    '/maintenance',
+    requireRole(['admin', 'member']),
+    async (req: AuthRequest, res: Response) => {
+      if (!ensureDbOr503(res)) return;
+      const body = (req.body ?? {}) as Partial<MaintenanceScheduleItem>;
+      if (!body.id || !body.agriturismoId || !body.assetName || !body.dueDate) {
+        res.status(400).json({ ok: false, error: 'Dati manutenzione incompleti.' });
+        return;
+      }
+      try {
+        const saved = await upsertMaintenanceItem({
+          id: String(body.id).slice(0, 64),
+          agriturismoId: String(body.agriturismoId).slice(0, 80),
+          agriturismoName: String(body.agriturismoName || body.agriturismoId).slice(0, 140),
+          assetName: String(body.assetName).slice(0, 160),
+          category:
+            (body.category as MaintenanceScheduleItem['category']) || 'Mezzo Agricolo',
+          dueDate: String(body.dueDate).slice(0, 20),
+          intervalMonths: Math.max(1, Number(body.intervalMonths) || 12),
+          meterReading: typeof body.meterReading === 'string' ? body.meterReading.slice(0, 80) : '',
+          lastCompletedAt:
+            typeof body.lastCompletedAt === 'string' ? body.lastCompletedAt.slice(0, 40) : '',
+          notes: typeof body.notes === 'string' ? body.notes.slice(0, 500) : '',
+          synced: true,
+        });
+        res.status(201).json({ ok: true, data: saved });
+      } catch (error) {
+        handleDbError(res, error, 'maintenance:upsert');
+      }
+    }
+  );
+
+  router.post(
+    '/equipment-bookings',
+    requireRole(['admin', 'member']),
+    async (req: AuthRequest, res: Response) => {
+      if (!ensureDbOr503(res)) return;
+      const body = (req.body ?? {}) as Partial<EquipmentBooking>;
+      if (!body.id || !body.equipmentId || !body.equipmentName) {
+        res.status(400).json({ ok: false, error: 'Dati prenotazione attrezzatura incompleti.' });
+        return;
+      }
+      try {
+        const saved = await upsertEquipmentBooking({
+          id: String(body.id).slice(0, 64),
+          equipmentId: String(body.equipmentId).slice(0, 64),
+          equipmentName: String(body.equipmentName).slice(0, 140),
+          ownerAgriturismoName: String(body.ownerAgriturismoName || '').slice(0, 140),
+          borrowerAgriturismoName: String(body.borrowerAgriturismoName || '').slice(0, 140),
+          startDate: typeof body.startDate === 'string' ? body.startDate.slice(0, 20) : '',
+          endDate: typeof body.endDate === 'string' ? body.endDate.slice(0, 20) : '',
+          purpose: typeof body.purpose === 'string' ? body.purpose.slice(0, 300) : '',
+          status: body.status === 'restituita' ? 'restituita' : 'prenotata',
+          createdAt:
+            typeof body.createdAt === 'string' && body.createdAt
+              ? body.createdAt
+              : new Date().toISOString(),
+          synced: true,
+        });
+        res.status(201).json({ ok: true, data: saved });
+      } catch (error) {
+        handleDbError(res, error, 'equipment-bookings:upsert');
+      }
+    }
+  );
+
+  router.post(
+    '/adoptable-projects',
+    requireRole(['admin', 'member']),
+    async (req: AuthRequest, res: Response) => {
+      if (!ensureDbOr503(res)) return;
+      const body = (req.body ?? {}) as Partial<AdoptableProject>;
+      if (!body.id || !body.agriturismoId || !body.title) {
+        res.status(400).json({ ok: false, error: 'Dati progetto agricolo incompleti.' });
+        return;
+      }
+      try {
+        const saved = await upsertAdoptableProject({
+          id: String(body.id).slice(0, 64),
+          kind:
+            typeof body.kind === 'string' && VALID_ADOPTION_KINDS.has(body.kind as AdoptionKind)
+              ? (body.kind as AdoptionKind)
+              : 'Filare',
+          agriturismoId: String(body.agriturismoId).slice(0, 80),
+          agriturismoName: String(body.agriturismoName || body.agriturismoId).slice(0, 140),
+          title: String(body.title).slice(0, 160),
+          annualContributionEur: Math.max(0, Number(body.annualContributionEur) || 0),
+          rewardIncluded:
+            typeof body.rewardIncluded === 'string' ? body.rewardIncluded.slice(0, 200) : '',
+          availableUnits: Math.max(0, Number(body.availableUnits) || 1),
+          description: typeof body.description === 'string' ? body.description.slice(0, 500) : '',
+        });
+        res.status(201).json({ ok: true, data: saved });
+      } catch (error) {
+        handleDbError(res, error, 'adoptable-projects:upsert');
+      }
+    }
+  );
+
+  // Academy Interna (Manuali operativi e Quiz)
+  router.post(
+    '/academy/courses',
+    requireRole(['admin', 'member']),
+    async (req: AuthRequest, res: Response) => {
+      if (!ensureDbOr503(res)) return;
+      const body = (req.body ?? {}) as Partial<AcademyCourse>;
+      if (!body.id || !body.title || !body.summary) {
+        res.status(400).json({ ok: false, error: 'Titolo e sommario manuale obbligatori.' });
+        return;
+      }
+      try {
+        const saved = await upsertAcademyCourse(
+          {
+            id: String(body.id).slice(0, 64),
+            topic: body.topic ?? 'Accoglienza',
+            title: String(body.title).slice(0, 180),
+            durationMinutes: Math.max(5, Number(body.durationMinutes) || 15),
+            summary: String(body.summary).slice(0, 1200),
+            keyPoints: Array.isArray(body.keyPoints) ? body.keyPoints : [],
+            manualSections: Array.isArray(body.manualSections) ? body.manualSections : [],
+            fallbackQuiz: Array.isArray(body.fallbackQuiz) ? body.fallbackQuiz : [],
+          },
+          req.principal!.email || 'member'
+        );
+        res.status(201).json({ ok: true, data: saved });
+      } catch (error) {
+        handleDbError(res, error, 'academy/courses:upsert');
+      }
+    }
+  );
+
+  router.post('/academy/completions', async (req: AuthRequest, res: Response) => {
+    if (!ensureDbOr503(res)) return;
+    const body = (req.body ?? {}) as Partial<AcademyCompletion>;
+    if (!body.courseId) {
+      res.status(400).json({ ok: false, error: 'Identificativo corso obbligatorio.' });
+      return;
+    }
+    try {
+      const saved = await insertAcademyCompletion(
+        {
+          courseId: String(body.courseId).slice(0, 64),
+          score: Math.max(0, Number(body.score) || 0),
+          total: Math.max(0, Number(body.total) || 0),
+          completedAt:
+            typeof body.completedAt === 'string' && body.completedAt
+              ? body.completedAt
+              : new Date().toISOString(),
+        },
+        req.principal!.email || '',
+        req.principal!.email?.split('@')[0] || 'Utente'
+      );
+      res.status(201).json({ ok: true, data: saved });
+    } catch (error) {
+      handleDbError(res, error, 'academy/completions:create');
+    }
+  });
+
+  // Compliance Hub (ISO, NIS2, Fornitori ICT, Incidenti NIS2, AI Act/GDPR)
+  router.post(
+    '/compliance/records',
+    requireRole(['admin', 'member', 'staff']),
+    async (req: AuthRequest, res: Response) => {
+      if (!ensureDbOr503(res)) return;
+      const body = (req.body ?? {}) as {
+        id?: unknown;
+        recordKind?: unknown;
+        structureScope?: unknown;
+        payload?: unknown;
+      };
+      const id = typeof body.id === 'string' ? body.id.trim().slice(0, 80) : '';
+      const recordKind =
+        typeof body.recordKind === 'string' &&
+        (VALID_COMPLIANCE_KINDS as ReadonlySet<string>).has(body.recordKind)
+          ? (body.recordKind as
+              | 'iso_checklist'
+              | 'nis2_checklist'
+              | 'ict_supplier'
+              | 'nis2_incident'
+              | 'legal_section')
+          : null;
+      if (!id || !recordKind || !body.payload || typeof body.payload !== 'object') {
+        res.status(400).json({ ok: false, error: 'Parametri record compliance non validi.' });
+        return;
+      }
+      try {
+        await upsertComplianceRecord(
+          id,
+          recordKind,
+          body.payload,
+          typeof body.structureScope === 'string' ? body.structureScope.slice(0, 80) : 'ALL'
+        );
+        res.status(200).json({ ok: true });
+      } catch (error) {
+        handleDbError(res, error, 'compliance/records:upsert');
+      }
+    }
+  );
+
+  router.delete(
+    '/compliance/records/:id',
+    requireRole(['admin', 'member', 'staff']),
+    async (req: AuthRequest, res: Response) => {
+      if (!ensureDbOr503(res)) return;
+      try {
+        await deleteComplianceRecord(String(req.params.id).slice(0, 80));
+        res.status(200).json({ ok: true });
+      } catch (error) {
+        handleDbError(res, error, 'compliance/records:delete');
       }
     }
   );

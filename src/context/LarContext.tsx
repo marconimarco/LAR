@@ -13,6 +13,7 @@ import {
   saveSimulatedOffline,
 } from '../services/storageService';
 import type {
+  AcademyCompletion,
   AcademyCourse,
   AcademyManualSection,
   AcademyQuizQuestion,
@@ -614,6 +615,31 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           };
         });
       }
+
+      const catalogRes = await publicFetchJson<{
+        adoptableProjects?: AdoptableProject[];
+        adoptions?: UserAdoption[];
+        giftCards?: GiftCard[];
+        farmEvents?: FarmEvent[];
+        grants?: GrantOpportunity[];
+      }>('/api/public/catalog');
+      if (!cancelled && catalogRes.ok && catalogRes.data) {
+        const cat = catalogRes.data;
+        setAppState((prev) => ({
+          ...prev,
+          adoptableProjects:
+            cat.adoptableProjects && cat.adoptableProjects.length > 0
+              ? cat.adoptableProjects
+              : prev.adoptableProjects,
+          adoptions:
+            cat.adoptions && cat.adoptions.length > 0 ? cat.adoptions : prev.adoptions,
+          giftCards:
+            cat.giftCards && cat.giftCards.length > 0 ? cat.giftCards : prev.giftCards,
+          farmEvents:
+            cat.farmEvents && cat.farmEvents.length > 0 ? cat.farmEvents : prev.farmEvents,
+          grants: cat.grants && cat.grants.length > 0 ? cat.grants : prev.grants,
+        }));
+      }
     })();
     return () => {
       cancelled = true;
@@ -641,6 +667,114 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           role: meRes.data.role,
           structureId: meRes.data.structureId ?? matchedProfile.structureId,
         });
+
+        const wsRes = await apiFetchJson<{
+          adoptableProjects?: AdoptableProject[];
+          adoptions?: UserAdoption[];
+          giftCards?: GiftCard[];
+          exchanges?: NetworkExchange[];
+          surplusListings?: SurplusUrgencyListing[];
+          energyReadings?: EnergyReading[];
+          fieldLogs?: FieldLogEntry[];
+          maintenanceItems?: MaintenanceScheduleItem[];
+          equipmentBookings?: EquipmentBooking[];
+          customAcademyCourses?: AcademyCourse[];
+          academyCompletions?: AcademyCompletion[];
+          compliance?: {
+            isoChecklist: IsoChecklistItem[];
+            nis2Checklist: Nis2ChecklistItem[];
+            ictSuppliers: IctSupplierRecord[];
+            nis2Incidents: Nis2IncidentRecord[];
+            legalSections: LegalComplianceSection[];
+          };
+          slices?: Record<string, unknown>;
+        }>('/api/workspace');
+        if (!cancelled && wsRes.ok && wsRes.data) {
+          const ws = wsRes.data;
+          setAppState((prev) => ({
+            ...prev,
+            adoptableProjects:
+              ws.adoptableProjects && ws.adoptableProjects.length > 0
+                ? ws.adoptableProjects
+                : prev.adoptableProjects,
+            adoptions:
+              ws.adoptions && ws.adoptions.length > 0 ? ws.adoptions : prev.adoptions,
+            giftCards:
+              ws.giftCards && ws.giftCards.length > 0 ? ws.giftCards : prev.giftCards,
+            exchanges:
+              ws.exchanges && ws.exchanges.length > 0 ? ws.exchanges : prev.exchanges,
+            surplusListings:
+              ws.surplusListings && ws.surplusListings.length > 0
+                ? ws.surplusListings
+                : prev.surplusListings,
+            energyReadings:
+              ws.energyReadings && ws.energyReadings.length > 0
+                ? ws.energyReadings
+                : prev.energyReadings,
+            fieldLogs:
+              ws.fieldLogs && ws.fieldLogs.length > 0 ? ws.fieldLogs : prev.fieldLogs,
+            maintenanceItems:
+              ws.maintenanceItems && ws.maintenanceItems.length > 0
+                ? ws.maintenanceItems
+                : prev.maintenanceItems,
+            equipmentBookings:
+              ws.equipmentBookings && ws.equipmentBookings.length > 0
+                ? ws.equipmentBookings
+                : prev.equipmentBookings,
+            customAcademyCourses:
+              ws.customAcademyCourses && ws.customAcademyCourses.length > 0
+                ? ws.customAcademyCourses
+                : prev.customAcademyCourses,
+            academyCompletions:
+              ws.academyCompletions && ws.academyCompletions.length > 0
+                ? ws.academyCompletions
+                : prev.academyCompletions,
+            isoChecklist:
+              ws.compliance?.isoChecklist && ws.compliance.isoChecklist.length > 0
+                ? ws.compliance.isoChecklist
+                : prev.isoChecklist,
+            nis2Checklist:
+              ws.compliance?.nis2Checklist && ws.compliance.nis2Checklist.length > 0
+                ? ws.compliance.nis2Checklist
+                : prev.nis2Checklist,
+            ictSuppliers:
+              ws.compliance?.ictSuppliers && ws.compliance.ictSuppliers.length > 0
+                ? ws.compliance.ictSuppliers
+                : prev.ictSuppliers,
+            nis2Incidents:
+              ws.compliance?.nis2Incidents && ws.compliance.nis2Incidents.length > 0
+                ? ws.compliance.nis2Incidents
+                : prev.nis2Incidents,
+            legalSections:
+              ws.compliance?.legalSections && ws.compliance.legalSections.length > 0
+                ? ws.compliance.legalSections
+                : prev.legalSections,
+            grants: Array.isArray(ws.slices?.grants)
+              ? (ws.slices!.grants as GrantOpportunity[])
+              : prev.grants,
+            farmEvents: Array.isArray(ws.slices?.farmEvents)
+              ? (ws.slices!.farmEvents as FarmEvent[])
+              : prev.farmEvents,
+            damagePhotos: Array.isArray(ws.slices?.damagePhotos)
+              ? (ws.slices!.damagePhotos as DamagePhotoRecord[])
+              : prev.damagePhotos,
+            circularEntries: Array.isArray(ws.slices?.circularEntries)
+              ? (ws.slices!.circularEntries as CircularWasteEntry[])
+              : prev.circularEntries,
+            prevalenceEntries: Array.isArray(ws.slices?.prevalenceEntries)
+              ? (ws.slices!.prevalenceEntries as PrevalenceEntry[])
+              : prev.prevalenceEntries,
+            staffShifts: Array.isArray(ws.slices?.staffShifts)
+              ? (ws.slices!.staffShifts as StaffShift[])
+              : prev.staffShifts,
+            institutionalRecords: Array.isArray(ws.slices?.institutionalRecords)
+              ? (ws.slices!.institutionalRecords as InstitutionalGuestRecord[])
+              : prev.institutionalRecords,
+            luggageTransfers: Array.isArray(ws.slices?.luggageTransfers)
+              ? (ws.slices!.luggageTransfers as LuggageTransferRequest[])
+              : prev.luggageTransfers,
+          }));
+        }
       } else if (meRes.offlineFallback) {
         setPersistenceNotice('Dati locali (offline) — sincronizzazione in coda');
       }
@@ -750,14 +884,14 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const pushRemoteMutation = useCallback(
-    (path: string, method: 'POST' | 'PATCH', body: unknown) => {
+    (path: string, method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', body?: unknown) => {
       if (!isOnline || !user) {
         setPersistenceNotice('Dati locali (offline) — sincronizzazione in coda');
         return;
       }
       void apiFetchJson(path, {
         method,
-        body: JSON.stringify(body),
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       }).then((res) => {
         if (res.ok) {
           setPersistenceNotice(null);
@@ -1172,6 +1306,13 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
 
+      if (isOnline) {
+        void publicFetchJson('/api/public/adoptions', {
+          method: 'POST',
+          body: JSON.stringify(adoption),
+        });
+      }
+
       return adoption;
     },
     [appState.agriturismi, enqueueSyncOperation, isOnline]
@@ -1258,6 +1399,13 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
 
+      if (isOnline) {
+        void publicFetchJson('/api/public/gift-cards', {
+          method: 'POST',
+          body: JSON.stringify(gift),
+        });
+      }
+
       return gift;
     },
     [activeProfile.fullName, activeProfile.structureId, appState.agriturismi, appState.giftCards, enqueueSyncOperation, isOnline]
@@ -1299,12 +1447,19 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         },
       }));
 
+      if (isOnline) {
+        void publicFetchJson('/api/public/gift-cards/redeem', {
+          method: 'POST',
+          body: JSON.stringify({ code: target.code }),
+        });
+      }
+
       return {
         ok: true,
         message: `Accreditati € ${credit.toFixed(2)} sul tuo Passaporto Fidelity L.A.R.`,
       };
     },
-    [appState.giftCards]
+    [appState.giftCards, isOnline]
   );
 
   const addFieldLog = useCallback(
@@ -1338,19 +1493,29 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
 
+      pushRemoteMutation('/api/field-logs', 'POST', entry);
+
       return entry;
     },
-    [activeProfile.fullName, activeProfile.role, appState.agriturismi, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, activeProfile.role, appState.agriturismi, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
-  const toggleFieldLogCompletion = useCallback((logId: string) => {
-    setAppState((prev) => ({
-      ...prev,
-      fieldLogs: prev.fieldLogs.map((l) =>
-        l.id === logId ? { ...l, completed: !l.completed } : l
-      ),
-    }));
-  }, []);
+  const toggleFieldLogCompletion = useCallback(
+    (logId: string) => {
+      const target = appState.fieldLogs.find((l) => l.id === logId);
+      const updated = target ? { ...target, completed: !target.completed } : null;
+      setAppState((prev) => ({
+        ...prev,
+        fieldLogs: prev.fieldLogs.map((l) =>
+          l.id === logId ? { ...l, completed: !l.completed } : l
+        ),
+      }));
+      if (updated) {
+        pushRemoteMutation('/api/field-logs', 'POST', updated);
+      }
+    },
+    [appState.fieldLogs, pushRemoteMutation]
+  );
 
   const createExchange = useCallback(
     (input: NewExchangeInput): NetworkExchange => {
@@ -1379,13 +1544,16 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
 
+      pushRemoteMutation('/api/exchanges', 'POST', entry);
+
       return entry;
     },
-    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const advanceExchangeStatus = useCallback(
     (exchangeId: string, status: ExchangeStatus) => {
+      const target = appState.exchanges.find((ex) => ex.id === exchangeId);
       const syncEntry = enqueueSyncOperation(
         'SCAMBIO_FILIERA',
         `Aggiornamento scambio ${exchangeId} a ${status}`,
@@ -1399,8 +1567,12 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ),
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
+
+      if (target) {
+        pushRemoteMutation('/api/exchanges', 'POST', { ...target, status });
+      }
     },
-    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, appState.exchanges, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const updateAgriturismoStatus = useCallback(
@@ -1647,6 +1819,12 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const recordAcademyCompletion = useCallback(
     (courseId: string, score: number, total: number) => {
+      const completion: AcademyCompletion = {
+        courseId,
+        score,
+        total,
+        completedAt: new Date().toISOString(),
+      };
       const syncEntry = enqueueSyncOperation(
         'ACADEMY_QUIZ',
         `Completato modulo Academy ${courseId} (${score}/${total})`,
@@ -1656,18 +1834,15 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAppState((prev) => ({
         ...prev,
         academyCompletions: [
-          {
-            courseId,
-            score,
-            total,
-            completedAt: new Date().toISOString(),
-          },
+          completion,
           ...prev.academyCompletions.filter((c) => c.courseId !== courseId),
         ],
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
+
+      pushRemoteMutation('/api/academy/completions', 'POST', completion);
     },
-    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const addPrevalenceEntry = useCallback(
@@ -1715,6 +1890,10 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateIsoChecklistItem = useCallback(
     (itemId: string, status: AuditCheckStatus, notes?: string) => {
+      const target = appState.isoChecklist.find((item) => item.id === itemId);
+      const updated = target
+        ? { ...target, status, notes: notes !== undefined ? notes : target.notes }
+        : null;
       setAppState((prev) => ({
         ...prev,
         isoChecklist: prev.isoChecklist.map((item) =>
@@ -1727,8 +1906,15 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : item
         ),
       }));
+      if (updated) {
+        pushRemoteMutation('/api/compliance/records', 'POST', {
+          id: updated.id,
+          recordKind: 'iso_checklist',
+          payload: updated,
+        });
+      }
     },
-    []
+    [appState.isoChecklist, pushRemoteMutation]
   );
 
   const saveIsoAuditRecord = useCallback(
@@ -1891,9 +2077,11 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
 
+      pushRemoteMutation('/api/energy-readings', 'POST', entry);
+
       return entry;
     },
-    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const saveGrantDossier = useCallback(
@@ -1919,20 +2107,27 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeProfile.fullName
       );
 
+      const nextDossiers = [
+        dossier,
+        ...appState.grantDossiers.filter(
+          (d) => !(d.grantId === input.grantId && d.agriturismoId === input.agriturismoId)
+        ),
+      ];
+
       setAppState((prev) => ({
         ...prev,
-        grantDossiers: [
-          dossier,
-          ...prev.grantDossiers.filter(
-            (d) => !(d.grantId === input.grantId && d.agriturismoId === input.agriturismoId)
-          ),
-        ],
+        grantDossiers: nextDossiers,
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
 
+      pushRemoteMutation('/api/workspace/slice', 'PUT', {
+        moduleKey: 'grantDossiers',
+        payload: nextDossiers,
+      });
+
       return dossier;
     },
-    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, appState.agriturismi, appState.grantDossiers, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const addDamagePhotoRecord = useCallback(
@@ -1964,15 +2159,22 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeProfile.fullName
       );
 
+      const nextPhotos = [record, ...appState.damagePhotos];
+
       setAppState((prev) => ({
         ...prev,
-        damagePhotos: [record, ...prev.damagePhotos],
+        damagePhotos: nextPhotos,
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
 
+      pushRemoteMutation('/api/workspace/slice', 'PUT', {
+        moduleKey: 'damagePhotos',
+        payload: nextPhotos,
+      });
+
       return record;
     },
-    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, appState.agriturismi, appState.damagePhotos, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const addSurplusListing = useCallback(
@@ -2008,9 +2210,11 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
 
+      pushRemoteMutation('/api/surplus', 'POST', listing);
+
       return listing;
     },
-    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const updateSurplusStatus = useCallback(
@@ -2019,6 +2223,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: SurplusUrgencyListing['status'],
       claimedByStructure?: string
     ) => {
+      const target = appState.surplusListings.find((item) => item.id === listingId);
       const syncEntry = enqueueSyncOperation(
         'MAGAZZINO_ECCEDENZE',
         `Aggiornamento annuncio ${listingId} → ${status}`,
@@ -2040,8 +2245,17 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ),
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
+
+      if (target) {
+        pushRemoteMutation('/api/surplus', 'POST', {
+          ...target,
+          status,
+          claimedByStructure:
+            claimedByStructure !== undefined ? claimedByStructure : target.claimedByStructure,
+        });
+      }
     },
-    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, appState.surplusListings, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const saveQuantumRoutePlan = useCallback(
@@ -2127,36 +2341,48 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
 
+      pushRemoteMutation('/api/maintenance', 'POST', item);
+      pushRemoteMutation('/api/field-logs', 'POST', linkedCalendarLog);
+
       return item;
     },
-    [activeProfile.fullName, activeProfile.role, appState.agriturismi, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, activeProfile.role, appState.agriturismi, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const completeMaintenanceItem = useCallback(
     (itemId: string) => {
+      const target = appState.maintenanceItems.find((m) => m.id === itemId);
       const syncEntry = enqueueSyncOperation(
         'SHARING_ATTREZZATURE',
         `Manutenzione completata ${itemId}`,
         activeProfile.fullName
       );
 
+      let updatedItem: MaintenanceScheduleItem | null = null;
+      if (target) {
+        const nextDue = new Date();
+        nextDue.setMonth(nextDue.getMonth() + target.intervalMonths);
+        updatedItem = {
+          ...target,
+          lastCompletedAt: new Date().toISOString().slice(0, 10),
+          dueDate: nextDue.toISOString().slice(0, 10),
+          synced: isOnline,
+        };
+      }
+
       setAppState((prev) => ({
         ...prev,
-        maintenanceItems: prev.maintenanceItems.map((m) => {
-          if (m.id !== itemId) return m;
-          const nextDue = new Date();
-          nextDue.setMonth(nextDue.getMonth() + m.intervalMonths);
-          return {
-            ...m,
-            lastCompletedAt: new Date().toISOString().slice(0, 10),
-            dueDate: nextDue.toISOString().slice(0, 10),
-            synced: isOnline,
-          };
-        }),
+        maintenanceItems: prev.maintenanceItems.map((m) =>
+          m.id === itemId && updatedItem ? updatedItem : m
+        ),
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
+
+      if (updatedItem) {
+        pushRemoteMutation('/api/maintenance', 'POST', updatedItem);
+      }
     },
-    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, appState.maintenanceItems, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const bookSharedEquipment = useCallback(
@@ -2187,13 +2413,23 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
 
+      pushRemoteMutation('/api/equipment-bookings', 'POST', booking);
+
       return booking;
     },
-    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const toggleEquipmentBookingStatus = useCallback(
     (bookingId: string) => {
+      const target = appState.equipmentBookings.find((eb) => eb.id === bookingId);
+      const updated = target
+        ? {
+            ...target,
+            status: (target.status === 'prenotata' ? 'restituita' : 'prenotata') as EquipmentBooking['status'],
+            synced: isOnline,
+          }
+        : null;
       const syncEntry = enqueueSyncOperation(
         'SHARING_ATTREZZATURE',
         `Aggiornamento prestito attrezzatura ${bookingId}`,
@@ -2203,22 +2439,24 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAppState((prev) => ({
         ...prev,
         equipmentBookings: prev.equipmentBookings.map((eb) =>
-          eb.id === bookingId
-            ? {
-                ...eb,
-                status: eb.status === 'prenotata' ? 'restituita' : 'prenotata',
-                synced: isOnline,
-              }
-            : eb
+          eb.id === bookingId && updated ? updated : eb
         ),
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
+
+      if (updated) {
+        pushRemoteMutation('/api/equipment-bookings', 'POST', updated);
+      }
     },
-    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, appState.equipmentBookings, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const updateNis2ChecklistStatus = useCallback(
     (itemId: string, status: Nis2ControlStatus, notes?: string) => {
+      const target = appState.nis2Checklist.find((item) => item.id === itemId);
+      const updated = target
+        ? { ...target, status, notes: notes !== undefined ? notes : target.notes }
+        : null;
       const syncEntry = enqueueSyncOperation(
         'NIS2_SICUREZZA_INCIDENT',
         `Checklist NIS2 ${itemId} → ${status}`,
@@ -2227,18 +2465,27 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAppState((prev) => ({
         ...prev,
         nis2Checklist: prev.nis2Checklist.map((item) =>
-          item.id === itemId
-            ? { ...item, status, notes: notes !== undefined ? notes : item.notes }
-            : item
+          item.id === itemId && updated ? updated : item
         ),
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
+      if (updated) {
+        pushRemoteMutation('/api/compliance/records', 'POST', {
+          id: updated.id,
+          recordKind: 'nis2_checklist',
+          payload: updated,
+        });
+      }
     },
-    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, appState.nis2Checklist, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const updateIctSupplierStatus = useCallback(
     (supplierId: string, status: IctSupplierStatus) => {
+      const target = appState.ictSuppliers.find((s) => s.id === supplierId);
+      const updated = target
+        ? { ...target, status, lastAuditDate: new Date().toISOString().slice(0, 10) }
+        : null;
       const syncEntry = enqueueSyncOperation(
         'NIS2_SICUREZZA_INCIDENT',
         `Stato fornitore ICT ${supplierId} → ${status}`,
@@ -2247,14 +2494,19 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAppState((prev) => ({
         ...prev,
         ictSuppliers: prev.ictSuppliers.map((s) =>
-          s.id === supplierId
-            ? { ...s, status, lastAuditDate: new Date().toISOString().slice(0, 10) }
-            : s
+          s.id === supplierId && updated ? updated : s
         ),
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
+      if (updated) {
+        pushRemoteMutation('/api/compliance/records', 'POST', {
+          id: updated.id,
+          recordKind: 'ict_supplier',
+          payload: updated,
+        });
+      }
     },
-    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, appState.ictSuppliers, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const addIctSupplier = useCallback(
@@ -2281,9 +2533,14 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ictSuppliers: [supplier, ...prev.ictSuppliers],
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
+      pushRemoteMutation('/api/compliance/records', 'POST', {
+        id: supplier.id,
+        recordKind: 'ict_supplier',
+        payload: supplier,
+      });
       return supplier;
     },
-    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const createNis2Incident = useCallback(
@@ -2310,24 +2567,43 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         nis2Incidents: [incident, ...prev.nis2Incidents],
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
+      pushRemoteMutation('/api/compliance/records', 'POST', {
+        id: incident.id,
+        recordKind: 'nis2_incident',
+        payload: incident,
+      });
       return incident;
     },
-    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
-  const toggleNis2IncidentStep = useCallback((incidentId: string, stepId: string) => {
-    setAppState((prev) => ({
-      ...prev,
-      nis2Incidents: prev.nis2Incidents.map((inc) => {
-        if (inc.id !== incidentId) return inc;
-        const exists = inc.completedSteps.includes(stepId);
-        const completedSteps = exists
-          ? inc.completedSteps.filter((s) => s !== stepId)
-          : [...inc.completedSteps, stepId];
-        return { ...inc, completedSteps };
-      }),
-    }));
-  }, []);
+  const toggleNis2IncidentStep = useCallback(
+    (incidentId: string, stepId: string) => {
+      const target = appState.nis2Incidents.find((inc) => inc.id === incidentId);
+      const updated = target
+        ? {
+            ...target,
+            completedSteps: target.completedSteps.includes(stepId)
+              ? target.completedSteps.filter((s) => s !== stepId)
+              : [...target.completedSteps, stepId],
+          }
+        : null;
+      setAppState((prev) => ({
+        ...prev,
+        nis2Incidents: prev.nis2Incidents.map((inc) =>
+          inc.id === incidentId && updated ? updated : inc
+        ),
+      }));
+      if (updated) {
+        pushRemoteMutation('/api/compliance/records', 'POST', {
+          id: updated.id,
+          recordKind: 'nis2_incident',
+          payload: updated,
+        });
+      }
+    },
+    [appState.nis2Incidents, pushRemoteMutation]
+  );
 
   const updateNis2IncidentDraft = useCallback(
     (incidentId: string, csirtDraft: string, status?: Nis2IncidentRecord['status']) => {
@@ -2337,30 +2613,40 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeProfile.fullName
       );
       const nowIso = new Date().toISOString();
-      setAppState((prev) => ({
-        ...prev,
-        nis2Incidents: prev.nis2Incidents.map((inc) => {
-          if (inc.id !== incidentId) return inc;
-          const nextStatus = status ?? inc.status;
-          return {
-            ...inc,
+      const target = appState.nis2Incidents.find((inc) => inc.id === incidentId);
+      const nextStatus = status ?? target?.status ?? 'aperto';
+      const updated: Nis2IncidentRecord | null = target
+        ? {
+            ...target,
             csirtDraft,
             status: nextStatus,
             earlyWarningSentAt:
-              nextStatus === 'allerta_24h_inviata' && !inc.earlyWarningSentAt
+              nextStatus === 'allerta_24h_inviata' && !target.earlyWarningSentAt
                 ? nowIso
-                : inc.earlyWarningSentAt,
+                : target.earlyWarningSentAt,
             fullReportSentAt:
-              nextStatus === 'notifica_72h_completata' && !inc.fullReportSentAt
+              nextStatus === 'notifica_72h_completata' && !target.fullReportSentAt
                 ? nowIso
-                : inc.fullReportSentAt,
+                : target.fullReportSentAt,
             synced: isOnline,
-          };
-        }),
+          }
+        : null;
+      setAppState((prev) => ({
+        ...prev,
+        nis2Incidents: prev.nis2Incidents.map((inc) =>
+          inc.id === incidentId && updated ? updated : inc
+        ),
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
+      if (updated) {
+        pushRemoteMutation('/api/compliance/records', 'POST', {
+          id: updated.id,
+          recordKind: 'nis2_incident',
+          payload: updated,
+        });
+      }
     },
-    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, appState.nis2Incidents, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const addEncryptedDocument = useCallback(
@@ -2565,9 +2851,10 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...prev,
         adoptableProjects: [project, ...prev.adoptableProjects],
       }));
+      pushRemoteMutation('/api/adoptable-projects', 'POST', project);
       return project;
     },
-    [appState.agriturismi]
+    [appState.agriturismi, pushRemoteMutation]
   );
 
   const addFarmEvent = useCallback(
@@ -2583,13 +2870,18 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         seatsLeft: input.seatsLeft,
         priceEur: input.priceEur,
       };
+      const nextEvents = [evt, ...appState.farmEvents];
       setAppState((prev) => ({
         ...prev,
-        farmEvents: [evt, ...prev.farmEvents],
+        farmEvents: nextEvents,
       }));
+      pushRemoteMutation('/api/workspace/slice', 'PUT', {
+        moduleKey: 'farmEvents',
+        payload: nextEvents,
+      });
       return evt;
     },
-    [appState.agriturismi]
+    [appState.agriturismi, appState.farmEvents, pushRemoteMutation]
   );
 
   const upsertLegalSection = useCallback(
@@ -2619,17 +2911,26 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : [...prev.legalSections, entry],
         };
       });
+      pushRemoteMutation('/api/compliance/records', 'POST', {
+        id: entry.id,
+        recordKind: 'legal_section',
+        payload: entry,
+      });
       return entry;
     },
-    [activeProfile.fullName]
+    [activeProfile.fullName, pushRemoteMutation]
   );
 
-  const deleteLegalSection = useCallback((sectionId: string) => {
-    setAppState((prev) => ({
-      ...prev,
-      legalSections: prev.legalSections.filter((s) => s.id !== sectionId),
-    }));
-  }, []);
+  const deleteLegalSection = useCallback(
+    (sectionId: string) => {
+      setAppState((prev) => ({
+        ...prev,
+        legalSections: prev.legalSections.filter((s) => s.id !== sectionId),
+      }));
+      pushRemoteMutation(`/api/compliance/records/${encodeURIComponent(sectionId)}`, 'DELETE');
+    },
+    [pushRemoteMutation]
+  );
 
   const markLegalChecked = useCallback((timestampIso: string) => {
     setAppState((prev) => ({
@@ -2658,9 +2959,14 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...prev,
         nis2Checklist: [item, ...prev.nis2Checklist],
       }));
+      pushRemoteMutation('/api/compliance/records', 'POST', {
+        id: item.id,
+        recordKind: 'nis2_checklist',
+        payload: item,
+      });
       return item;
     },
-    [activeProfile.fullName]
+    [activeProfile.fullName, pushRemoteMutation]
   );
 
   const markNis2RuleChecked = useCallback((summary: string) => {
@@ -2725,46 +3031,59 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...prev,
         customAcademyCourses: [course, ...(prev.customAcademyCourses ?? [])],
       }));
+      pushRemoteMutation('/api/academy/courses', 'POST', course);
       return course;
     },
-    []
+    [pushRemoteMutation]
   );
 
-  const markIsoRuleChecked = useCallback((summary: string, extraItems?: IsoChecklistItem[]) => {
-    setAppState((prev) => {
-      const existingIds = new Set(prev.isoChecklist.map((i) => i.id));
+  const markIsoRuleChecked = useCallback(
+    (summary: string, extraItems?: IsoChecklistItem[]) => {
+      const existingIds = new Set(appState.isoChecklist.map((i) => i.id));
       const newOnes = (extraItems ?? []).filter((item) => !existingIds.has(item.id));
-      return {
+      setAppState((prev) => ({
         ...prev,
         isoChecklist: newOnes.length > 0 ? [...prev.isoChecklist, ...newOnes] : prev.isoChecklist,
         isoLastRuleCheckAt: new Date().toISOString(),
         isoRuleCheckSummary: summary,
-      };
-    });
-  }, []);
+      }));
+      for (const item of newOnes) {
+        pushRemoteMutation('/api/compliance/records', 'POST', {
+          id: item.id,
+          recordKind: 'iso_checklist',
+          payload: item,
+        });
+      }
+    },
+    [appState.isoChecklist, pushRemoteMutation]
+  );
 
-  const refreshGrantsCatalog = useCallback((incomingGrants?: GrantOpportunity[]) => {
-    const nowIso = new Date().toISOString();
-    setAppState((prev) => {
-      const base = prev.grants;
+  const refreshGrantsCatalog = useCallback(
+    (incomingGrants?: GrantOpportunity[]) => {
+      const nowIso = new Date().toISOString();
+      const base = appState.grants;
+      let nextGrants: GrantOpportunity[];
       if (!incomingGrants || incomingGrants.length === 0) {
-        return {
-          ...prev,
-          grants: base.map((g) => ({ ...g, updatedAt: nowIso })),
-          grantsLastRefreshedAt: nowIso,
-        };
+        nextGrants = base.map((g) => ({ ...g, updatedAt: nowIso }));
+      } else {
+        const byId = new Map(base.map((g) => [g.id, g]));
+        for (const nextG of incomingGrants) {
+          byId.set(nextG.id, { ...nextG, published: true, updatedAt: nowIso });
+        }
+        nextGrants = Array.from(byId.values());
       }
-      const byId = new Map(base.map((g) => [g.id, g]));
-      for (const nextG of incomingGrants) {
-        byId.set(nextG.id, { ...nextG, published: true, updatedAt: nowIso });
-      }
-      return {
+      setAppState((prev) => ({
         ...prev,
-        grants: Array.from(byId.values()),
+        grants: nextGrants,
         grantsLastRefreshedAt: nowIso,
-      };
-    });
-  }, []);
+      }));
+      pushRemoteMutation('/api/workspace/slice', 'PUT', {
+        moduleKey: 'grants',
+        payload: nextGrants,
+      });
+    },
+    [appState.grants, pushRemoteMutation]
+  );
 
   const resetDemoData = useCallback(() => {
     setAppState(INITIAL_APP_STATE);
