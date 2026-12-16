@@ -1,194 +1,219 @@
-import React, { useMemo } from 'react';
-import { Building2, Check, CheckCheck, KeyRound, ShieldAlert, Users } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { BarChart3, Building2, CalendarCheck, Check, CheckCheck, KeyRound, Users } from 'lucide-react';
 import { useLar } from '../context/LarContext';
 
 export const OperationsPage: React.FC = () => {
   const { activeProfile, appState, updateBookingStatus, generateSmartLockPin } = useLar();
   const isStaff = activeProfile.role === 'staff';
-  const showPinAnalytics = isStaff || activeProfile.role === 'admin';
+  const [staffStructureFilter, setStaffStructureFilter] = useState<string>('ALL');
 
-  const relevantBookings =
-    activeProfile.structureId && !isStaff
-      ? appState.bookings.filter((b) => b.agriturismoId === activeProfile.structureId)
-      : appState.bookings;
+  const relevantBookings = useMemo(() => {
+    if (isStaff) {
+      if (staffStructureFilter === 'ALL') return appState.bookings;
+      return appState.bookings.filter((b) => b.agriturismoId === staffStructureFilter);
+    }
+    if (activeProfile.structureId) {
+      return appState.bookings.filter((b) => b.agriturismoId === activeProfile.structureId);
+    }
+    return appState.bookings;
+  }, [activeProfile.structureId, appState.bookings, isStaff, staffStructureFilter]);
 
-  const pinMonitoring = useMemo(() => {
-    const stayBookings = appState.bookings.filter((b) => b.kind !== 'tavolo');
-    const pinsGeneratedList = stayBookings.filter((b) => Boolean(b.smartLockPin));
-    const pendingHostList = stayBookings.filter(
-      (b) => b.checkInStatus === 'in_attesa_host' && !b.smartLockPin
-    );
-    const totalClientsWithPin = pinsGeneratedList.reduce((acc, b) => acc + b.guestsCount, 0);
+  const stayMetrics = useMemo(() => {
+    const stayBookings = relevantBookings.filter((b) => b.kind !== 'tavolo');
+    const activeStays = stayBookings.filter((b) => b.status !== 'completata').length;
+    const totalGuests = stayBookings.reduce((sum, b) => sum + b.guestsCount, 0);
+    const totalBookings = relevantBookings.length;
 
-    const perStructure = appState.agriturismi.map((agri) => {
-      const farmBookings = stayBookings.filter((b) => b.agriturismoId === agri.id);
-      const farmPins = farmBookings.filter((b) => Boolean(b.smartLockPin));
-      const farmPending = farmBookings.filter(
-        (b) => b.checkInStatus === 'in_attesa_host' && !b.smartLockPin
-      );
-      const totalClients = farmBookings.reduce((acc, b) => acc + b.guestsCount, 0);
-      const clientsWithPin = farmPins.reduce((acc, b) => acc + b.guestsCount, 0);
-      return {
-        id: agri.id,
-        name: agri.name,
-        municipality: agri.municipality,
-        province: agri.province,
-        bookingsCount: farmBookings.length,
-        totalClients,
-        pinsCount: farmPins.length,
-        clientsWithPin,
-        pendingCount: farmPending.length,
-        usesPinSystem: farmPins.length > 0 || farmPending.length > 0,
-      };
-    });
+    const perStructure = appState.agriturismi
+      .filter((agri) => staffStructureFilter === 'ALL' || agri.id === staffStructureFilter)
+      .map((agri) => {
+        const farmBookings = appState.bookings.filter((b) => b.agriturismoId === agri.id);
+        const farmStays = farmBookings.filter((b) => b.kind !== 'tavolo');
+        const guests = farmStays.reduce((sum, b) => sum + b.guestsCount, 0);
+        const confirmed = farmStays.filter((b) => b.status === 'confermata').length;
+        const pending = farmStays.filter((b) => b.status === 'in_attesa').length;
+        const completed = farmStays.filter((b) => b.status === 'completata').length;
+        return {
+          id: agri.id,
+          name: agri.name,
+          municipality: agri.municipality,
+          province: agri.province,
+          staysCount: farmStays.length,
+          guestsCount: guests,
+          confirmed,
+          pending,
+          completed,
+        };
+      });
 
-    const structuresUsingPin = perStructure.filter((s) => s.pinsCount > 0).length;
+    const maxGuests = Math.max(1, ...perStructure.map((p) => p.guestsCount));
 
     return {
-      totalPins: pinsGeneratedList.length,
-      totalClientsWithPin,
-      pendingHostCount: pendingHostList.length,
-      structuresUsingPin,
-      totalStructures: appState.agriturismi.length,
+      activeStays,
+      totalGuests,
+      totalBookings,
+      monitoredStructures: perStructure.length,
       perStructure,
+      maxGuests,
     };
-  }, [appState.agriturismi, appState.bookings]);
+  }, [appState.agriturismi, appState.bookings, relevantBookings, staffStructureFilter]);
 
   return (
     <div className="space-y-8">
-      <div className="border-b border-[#e4dfd5] pb-5">
-        <p className="text-xs font-medium text-[#b85d3b]">
-          Operatività Giornaliera · {activeProfile.organization}
-        </p>
-        <h1 className="mt-1 font-serif text-3xl font-semibold text-[#1f261e]">
-          {isStaff ? 'Monitoraggio PIN & Affluenza Rete L.A.R.' : 'Agenda Accoglienza & Turni'}
-        </h1>
-        <p className="mt-1 text-sm text-[#596157]">
-          {isStaff
-            ? 'Riepilogo statistico di rete su PIN Smart-Lock generati, ospiti con accesso attivo e utilizzo per singolo agriturismo.'
-            : 'Coordinamento arrivi ospiti, verifica documenti Self Check-in, rilascio PIN Smart-Lock ed esperienze rurali.'}
-        </p>
-      </div>
-
-      {isStaff && (
-        <div className="flex items-start gap-3 rounded-xl border border-[#2e5a27]/25 bg-[#eef3ec] p-4 text-xs text-[#1f261e]">
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#2e5a27]" />
-          <p>
-            Profilo Staff L.A.R.: vista dedicata al monitoraggio operativo di rete, controllo affluenza Self Check-in e gestione accoglienza. I dati finanziari, i corrispettivi e le quote consortili non sono visibili per questo ruolo.
+      <div className="flex flex-col justify-between gap-4 border-b border-[#e4dfd5] pb-5 lg:flex-row lg:items-end">
+        <div>
+          <p className="text-xs font-medium text-[#b85d3b]">
+            Operatività Giornaliera · {activeProfile.organization}
+          </p>
+          <h1 className="mt-1 font-serif text-3xl font-semibold text-[#1f261e]">
+            {isStaff
+              ? 'Monitoraggio Soggiorni & Affluenza Ospiti'
+              : 'Agenda Accoglienza & Turni'}
+          </h1>
+          <p className="mt-1 text-sm text-[#596157]">
+            {isStaff
+              ? 'Andamento di soggiorni, prenotazioni e numero di ospiti per singolo agriturismo o su tutta la rete.'
+              : 'Coordinamento arrivi ospiti, verifica documenti Self Check-in, rilascio PIN Smart-Lock ed esperienze rurali.'}
           </p>
         </div>
-      )}
 
-      {showPinAnalytics && (
-        <section className="space-y-5">
+        {isStaff && (
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="Filtra agriturismo in agenda operativa"
+              value={staffStructureFilter}
+              onChange={(e) => setStaffStructureFilter(e.target.value)}
+              className="rounded-xl border border-[#e4dfd5] bg-white px-3.5 py-2 text-xs font-medium text-[#1f261e]"
+            >
+              <option value="ALL">
+                Tutti gli agriturismi ({appState.agriturismi.length})
+              </option>
+              {appState.agriturismi.map((agri) => (
+                <option key={agri.id} value={agri.id}>
+                  {agri.name} ({agri.province})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
+
+      {/* Staff L.A.R.: KPI Soggiorni & Grafico Affluenza Ospiti (zero PIN Smart-Lock) */}
+      {isStaff && (
+        <section className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-2xl border border-[#e4dfd5] bg-white p-5">
               <div className="flex items-center justify-between text-xs font-medium text-[#596157]">
-                <span>Totale PIN generati</span>
-                <KeyRound className="h-4 w-4 text-[#2e5a27]" />
-              </div>
-              <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#2e5a27]">
-                {pinMonitoring.totalPins}
-              </p>
-              <p className="mt-1 text-xs text-[#596157]">Codici Smart-Lock emessi</p>
-            </div>
-
-            <div className="rounded-2xl border border-[#e4dfd5] bg-white p-5">
-              <div className="flex items-center justify-between text-xs font-medium text-[#596157]">
-                <span>Clienti con PIN attivo</span>
+                <span>Ospiti nei Soggiorni</span>
                 <Users className="h-4 w-4 text-[#2e5a27]" />
               </div>
-              <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#1f261e]">
-                {pinMonitoring.totalClientsWithPin}
+              <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#2e5a27]">
+                {stayMetrics.totalGuests}
               </p>
-              <p className="mt-1 text-xs text-[#596157]">Ospiti abilitati all’ingresso</p>
+              <p className="mt-1 text-xs text-[#596157]">Persone registrate in soggiorno</p>
             </div>
 
             <div className="rounded-2xl border border-[#e4dfd5] bg-white p-5">
               <div className="flex items-center justify-between text-xs font-medium text-[#596157]">
-                <span>In attesa conferma host</span>
-                <ShieldAlert className="h-4 w-4 text-[#b85d3b]" />
+                <span>Soggiorni Attivi</span>
+                <CalendarCheck className="h-4 w-4 text-[#b85d3b]" />
               </div>
-              <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#b85d3b]">
-                {pinMonitoring.pendingHostCount}
+              <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#1f261e]">
+                {stayMetrics.activeStays}
               </p>
-              <p className="mt-1 text-xs text-[#596157]">Documenti da verificare</p>
+              <p className="mt-1 text-xs text-[#596157]">Confermati o in arrivo</p>
             </div>
 
             <div className="rounded-2xl border border-[#e4dfd5] bg-white p-5">
               <div className="flex items-center justify-between text-xs font-medium text-[#596157]">
-                <span>Agriturismi con PIN attivi</span>
+                <span>Prenotazioni Totali</span>
+                <BarChart3 className="h-4 w-4 text-[#2e5a27]" />
+              </div>
+              <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#1f261e]">
+                {stayMetrics.totalBookings}
+              </p>
+              <p className="mt-1 text-xs text-[#596157]">Camere, workation e tavoli</p>
+            </div>
+
+            <div className="rounded-2xl border border-[#e4dfd5] bg-white p-5">
+              <div className="flex items-center justify-between text-xs font-medium text-[#596157]">
+                <span>Agriturismi Monitorati</span>
                 <Building2 className="h-4 w-4 text-[#2e5a27]" />
               </div>
               <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#1f261e]">
-                {pinMonitoring.structuresUsingPin}/{pinMonitoring.totalStructures}
+                {stayMetrics.monitoredStructures}
               </p>
-              <p className="mt-1 text-xs text-[#596157]">Strutture Emilia-Romagna</p>
+              <p className="mt-1 text-xs text-[#596157]">
+                {staffStructureFilter === 'ALL' ? 'Vista intera rete' : 'Singola struttura'}
+              </p>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[#e4dfd5] bg-white">
-            <div className="border-b border-[#e4dfd5] px-6 py-4">
-              <h2 className="font-serif text-xl font-semibold text-[#1f261e]">
-                Utilizzo Self Check-in PIN per Agriturismo
-              </h2>
+          {/* Grafico Andamento Soggiorni & Ospiti per Agriturismo */}
+          <div className="rounded-2xl border border-[#e4dfd5] bg-white p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e4dfd5] pb-3">
+              <div>
+                <h2 className="font-serif text-xl font-semibold text-[#1f261e]">
+                  Andamento Soggiorni &amp; Ospiti per Agriturismo
+                </h2>
+                <p className="text-xs text-[#596157]">
+                  Confronto rapido degli ospiti ospitati e dello stato prenotazioni per struttura (clicca una barra per filtrare).
+                </p>
+              </div>
+              {staffStructureFilter !== 'ALL' && (
+                <button
+                  type="button"
+                  onClick={() => setStaffStructureFilter('ALL')}
+                  className="rounded-lg border border-[#2e5a27]/30 bg-[#eef3ec] px-3 py-1.5 text-xs font-medium text-[#2e5a27]"
+                >
+                  Mostra tutti gli agriturismi
+                </button>
+              )}
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-[#e4dfd5] bg-[#faf8f5] text-xs text-[#596157]">
-                  <tr>
-                    <th className="px-6 py-3 font-medium">Agriturismo</th>
-                    <th className="px-6 py-3 font-medium">Soggiorni</th>
-                    <th className="px-6 py-3 font-medium">Ospiti Totali</th>
-                    <th className="px-6 py-3 font-medium">PIN Generati</th>
-                    <th className="px-6 py-3 font-medium">Clienti con PIN</th>
-                    <th className="px-6 py-3 font-medium">Attesa Host</th>
-                    <th className="px-6 py-3 font-medium">Adozione Smart-Lock</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#e4dfd5]">
-                  {pinMonitoring.perStructure.map((row) => (
-                    <tr key={row.id} className="hover:bg-[#faf8f5]">
-                      <td className="px-6 py-3.5">
-                        <p className="font-medium text-[#1f261e]">{row.name}</p>
-                        <p className="text-xs text-[#596157]">{row.municipality}</p>
-                      </td>
-                      <td className="px-6 py-3.5 font-mono text-xs tabular-nums text-[#1f261e]">
-                        {row.bookingsCount}
-                      </td>
-                      <td className="px-6 py-3.5 font-mono text-xs tabular-nums text-[#596157]">
-                        {row.totalClients}
-                      </td>
-                      <td className="px-6 py-3.5 font-mono text-xs font-semibold tabular-nums text-[#2e5a27]">
-                        {row.pinsCount}
-                      </td>
-                      <td className="px-6 py-3.5 font-mono text-xs tabular-nums text-[#1f261e]">
-                        {row.clientsWithPin}
-                      </td>
-                      <td className="px-6 py-3.5 font-mono text-xs tabular-nums text-[#b85d3b]">
-                        {row.pendingCount}
-                      </td>
-                      <td className="px-6 py-3.5 text-xs font-semibold">
-                        <span
-                          className={
-                            row.pinsCount > 0
-                              ? 'text-[#2e5a27]'
-                              : row.pendingCount > 0
-                                ? 'text-[#b85d3b]'
-                                : 'text-[#596157]'
-                          }
-                        >
-                          {row.pinsCount > 0
-                            ? 'PIN attivi in struttura'
-                            : row.pendingCount > 0
-                              ? 'Richieste in verifica'
-                              : 'Nessun PIN generato finora'}
+
+            <div className="space-y-3">
+              {stayMetrics.perStructure.map((row) => {
+                const widthPct = Math.max(6, Math.round((row.guestsCount / stayMetrics.maxGuests) * 100));
+                return (
+                  <button
+                    key={row.id}
+                    type="button"
+                    onClick={() =>
+                      setStaffStructureFilter((prev) => (prev === row.id ? 'ALL' : row.id))
+                    }
+                    className="w-full rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3.5 text-left transition-colors hover:border-[#2e5a27]"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div>
+                        <span className="font-semibold text-[#1f261e]">{row.name}</span>
+                        <span className="text-[#596157]">
+                          {' '}
+                          · {row.municipality} ({row.province})
                         </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                      </div>
+                      <div className="flex items-center gap-3 font-mono tabular-nums">
+                        <span className="font-semibold text-[#2e5a27]">
+                          {row.guestsCount} ospiti
+                        </span>
+                        <span className="text-[#596157]">{row.staysCount} soggiorni</span>
+                      </div>
+                    </div>
+
+                    <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-[#e9e4da]">
+                      <div
+                        className="h-full rounded-full bg-[#2e5a27] transition-all"
+                        style={{ width: `${row.guestsCount === 0 ? 3 : widthPct}%` }}
+                      />
+                    </div>
+
+                    <div className="mt-2 flex flex-wrap gap-4 text-[11px] text-[#596157] tabular-nums">
+                      <span>Confermati: <strong className="text-[#2e5a27]">{row.confirmed}</strong></span>
+                      <span>In attesa: <strong className="text-[#b85d3b]">{row.pending}</strong></span>
+                      <span>Conclusi: <strong className="text-[#1f261e]">{row.completed}</strong></span>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </section>
@@ -197,7 +222,7 @@ export const OperationsPage: React.FC = () => {
       <section className="rounded-2xl border border-[#e4dfd5] bg-white">
         <div className="border-b border-[#e4dfd5] px-6 py-4">
           <h2 className="font-serif text-xl font-semibold text-[#1f261e]">
-            Arrivi, soggiorni &amp; approvazioni Self Check-in
+            {isStaff ? 'Elenco Soggiorni & Prenotazioni' : 'Arrivi, soggiorni & approvazioni Self Check-in'}
           </h2>
         </div>
         <div className="overflow-x-auto">
@@ -208,7 +233,9 @@ export const OperationsPage: React.FC = () => {
                 <th className="px-6 py-3 font-medium">Struttura</th>
                 <th className="px-6 py-3 font-medium">Ospiti</th>
                 <th className="px-6 py-3 font-medium">Date</th>
-                <th className="px-6 py-3 font-medium">Self Check-in / PIN</th>
+                {!isStaff && (
+                  <th className="px-6 py-3 font-medium">Self Check-in / PIN</th>
+                )}
                 <th className="px-6 py-3 font-medium">Stato</th>
                 <th className="px-6 py-3 text-right font-medium">Operazione</th>
               </tr>
@@ -221,25 +248,27 @@ export const OperationsPage: React.FC = () => {
                   <td className="px-6 py-3.5">
                     <p className="font-medium text-[#1f261e]">{booking.guestName}</p>
                     <p className="text-xs tabular-nums text-[#596157]">
-                      {booking.guestsCount} persone
+                      {booking.guestsCount} persone · <span className="uppercase">{booking.kind}</span>
                     </p>
                   </td>
                   <td className="px-6 py-3.5 text-xs tabular-nums text-[#596157]">
                     {booking.checkIn} → {booking.checkOut}
                   </td>
-                  <td className="px-6 py-3.5 text-xs">
-                    {booking.smartLockPin ? (
-                      <span className="font-mono font-semibold text-[#2e5a27]">
-                        PIN: {booking.smartLockPin}
-                      </span>
-                    ) : booking.checkInStatus === 'in_attesa_host' ? (
-                      <span className="font-medium text-[#b85d3b]">
-                        Doc inviato ({booking.checkInDocumentNumber ?? 'in verifica'})
-                      </span>
-                    ) : (
-                      <span className="text-[#596157]">In attesa ospite</span>
-                    )}
-                  </td>
+                  {!isStaff && (
+                    <td className="px-6 py-3.5 text-xs">
+                      {booking.smartLockPin ? (
+                        <span className="font-mono font-semibold text-[#2e5a27]">
+                          PIN: {booking.smartLockPin}
+                        </span>
+                      ) : booking.checkInStatus === 'in_attesa_host' ? (
+                        <span className="font-medium text-[#b85d3b]">
+                          Doc inviato ({booking.checkInDocumentNumber ?? 'in verifica'})
+                        </span>
+                      ) : (
+                        <span className="text-[#596157]">In attesa ospite</span>
+                      )}
+                    </td>
+                  )}
                   <td className="px-6 py-3.5 text-xs font-semibold">
                     <span
                       className={

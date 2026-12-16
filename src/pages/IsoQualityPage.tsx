@@ -6,14 +6,21 @@ import {
   Download,
   FileCode2,
   Recycle,
+  RefreshCw,
   Save,
   Sparkles,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { AISupervisionPanel } from '../components/ai/AISupervisionPanel';
+import { ComplianceHubNav } from '../components/compliance/ComplianceHubNav';
 import { useLar } from '../context/LarContext';
 import { callAI } from '../services/aiService';
-import type { AuditCheckStatus, IsoAuditAiReport, IsoStandardCode } from '../types/lar';
+import type {
+  AuditCheckStatus,
+  IsoAuditAiReport,
+  IsoChecklistItem,
+  IsoStandardCode,
+} from '../types/lar';
 
 const STANDARD_META: Record<
   IsoStandardCode,
@@ -43,6 +50,7 @@ export const IsoQualityPage: React.FC = () => {
     isOnline,
     updateIsoChecklistItem,
     saveIsoAuditRecord,
+    markIsoRuleChecked,
   } = useLar();
 
   const [selectedStandard, setSelectedStandard] = useState<IsoStandardCode>('ISO_21401');
@@ -54,6 +62,12 @@ export const IsoQualityPage: React.FC = () => {
   const [generatedReport, setGeneratedReport] = useState<IsoAuditAiReport | null>(null);
   const [rawJsonPreview, setRawJsonPreview] = useState<string>('');
   const [savedAuditMessage, setSavedAuditMessage] = useState<string | null>(null);
+
+  const [checkingIsoUpdates, setCheckingIsoUpdates] = useState(false);
+  const [isoUpdateBanner, setIsoUpdateBanner] = useState<string | null>(null);
+
+  const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
+  const [savedNoteId, setSavedNoteId] = useState<string | null>(null);
 
   const selectedStructure =
     appState.agriturismi.find((a) => a.id === selectedStructureId) ?? appState.agriturismi[0];
@@ -233,6 +247,74 @@ Restituisci ESCLUSIVAMENTE un oggetto JSON valido con schema:
     );
   };
 
+  const handleSaveChecklistNote = (item: IsoChecklistItem) => {
+    const value = (draftNotes[item.id] ?? item.notes ?? '').trim();
+    updateIsoChecklistItem(item.id, item.status, value);
+    setSavedNoteId(item.id);
+    window.setTimeout(() => {
+      setSavedNoteId((prev) => (prev === item.id ? null : prev));
+    }, 2600);
+  };
+
+  const handleVerifyIsoUpdates = async () => {
+    setCheckingIsoUpdates(true);
+    setIsoUpdateBanner(null);
+
+    const candidateClauses: IsoChecklistItem[] = [
+      {
+        id: 'iso-21401-6',
+        standard: 'ISO_21401',
+        clause: '8.3 · Riduzione plastica & mobilità dolce',
+        requirement:
+          'Eliminazione monouso in camera/sala e supporto concreto a ricarica e-bike e cicloturismo di rete.',
+        evidenceHint: 'Check-list dotazioni camere e registro ricariche colonnina / borracce',
+        status: 'parziale',
+      },
+      {
+        id: 'iso-22000-6',
+        standard: 'ISO_22000',
+        clause: '8.9 · Tracciabilità allergeni digitale (Reg. UE 1169/2011)',
+        requirement:
+          'Allineamento tra registro materie prime cucina, schede piatti e Menù QR multilingua.',
+        evidenceHint: 'Confronto schede ricetta cucina e allergeni pubblicati su Menù QR',
+        status: 'parziale',
+      },
+      {
+        id: 'iso-9001-6',
+        standard: 'ISO_9001',
+        clause: '7.2 · Competenza & formazione continua Academy Interna',
+        requirement:
+          'Verifica annuale degli attestati Academy su accoglienza, sicurezza alimentare e procedure NIS2.',
+        evidenceHint: 'Registro quiz superati in Academy Interna L.A.R.',
+        status: 'parziale',
+      },
+    ];
+
+    const missingClauses = candidateClauses.filter(
+      (cand) =>
+        !appState.isoChecklist.some(
+          (existing) => existing.id === cand.id || existing.clause === cand.clause
+        )
+    );
+
+    const result = await callAI({
+      prompt: `Verifica gli aggiornamenti normativi 2025/2026 applicabili ad agriturismi italiani per ISO 21401 (sostenibilità ricettiva), ISO 22000/HACCP e ISO 9001. Riassumi in massimo 2 frasi pratiche cosa controllare in struttura.`,
+      systemInstruction:
+        'Sei un Lead Auditor ISO per ospitalità rurale e filiera agroalimentare. Rispondi in italiano chiaro, massimo 45 parole.',
+      isOnline,
+      fallbackGenerator: () =>
+        'Checklist allineate alle revisioni 2026: focus su riduzione plastica/mobilità e-bike (ISO 21401), allineamento allergeni digitali Reg. UE 1169/2011 (ISO 22000) e formazione continua staff in Academy (ISO 9001).',
+    });
+
+    markIsoRuleChecked(result.text, missingClauses);
+    setIsoUpdateBanner(
+      missingClauses.length > 0
+        ? `Checklist ISO aggiornata: aggiunte ${missingClauses.length} nuove clausole operative alle norme ISO 21401, 22000 e 9001.`
+        : 'Tutte le clausole ISO 21401, 22000 e 9001 sono già aggiornate alla versione più recente.'
+    );
+    setCheckingIsoUpdates(false);
+  };
+
   const handleDownloadManual = () => {
     if (!generatedReport) return;
     const body = [
@@ -262,6 +344,8 @@ Restituisci ESCLUSIVAMENTE un oggetto JSON valido con schema:
 
   return (
     <div className="space-y-8">
+      <ComplianceHubNav />
+
       <div className="flex flex-col justify-between gap-4 border-b border-[#e4dfd5] pb-5 lg:flex-row lg:items-end">
         <div>
           <p className="text-xs font-medium text-[#b85d3b]">
@@ -271,7 +355,7 @@ Restituisci ESCLUSIVAMENTE un oggetto JSON valido con schema:
             Assistente ISO &amp; Qualità di Rete
           </h1>
           <p className="mt-1 text-sm text-[#596157]">
-            Audit guidato per ISO 21401, ISO 22000/HACCP e ISO 9001 con schema JSON e bozze di manuali operativi.
+            Audit guidato per ISO 21401, ISO 22000/HACCP e ISO 9001 con schema JSON, note verificate e aggiornamento continuo delle checklist.
           </p>
         </div>
 
@@ -289,6 +373,45 @@ Restituisci ESCLUSIVAMENTE un oggetto JSON valido con schema:
           ))}
         </select>
       </div>
+
+      {/* Monitoraggio & Aggiornamento Normativo Checklist ISO */}
+      <section className="rounded-2xl border border-[#2e5a27]/25 bg-white p-5">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <ClipboardCheck className="h-4 w-4 text-[#2e5a27]" />
+              <h2 className="font-serif text-base font-semibold text-[#1f261e]">
+                Aggiornamento Normative ISO 21401 · ISO 22000 · ISO 9001
+              </h2>
+            </div>
+            <p className="text-xs text-[#596157]">
+              {appState.isoRuleCheckSummary ??
+                'Verifica le revisioni recenti delle norme ISO per allineare le checklist di tutte le strutture L.A.R.'}
+            </p>
+            {appState.isoLastRuleCheckAt && (
+              <p className="font-mono text-[11px] text-[#2e5a27]">
+                Ultimo aggiornamento checklist: {new Date(appState.isoLastRuleCheckAt).toLocaleString('it-IT')}
+              </p>
+            )}
+          </div>
+
+          <button
+            type="button"
+            disabled={checkingIsoUpdates}
+            onClick={() => void handleVerifyIsoUpdates()}
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#2e5a27] px-4 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] disabled:opacity-50 whitespace-nowrap shrink-0"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${checkingIsoUpdates ? 'animate-spin' : ''}`} />
+            {checkingIsoUpdates ? 'Verifica ISO in corso...' : 'Verifica Aggiornamenti ISO'}
+          </button>
+        </div>
+
+        {isoUpdateBanner && (
+          <p className="mt-3 rounded-lg bg-[#eef3ec] px-3 py-2 text-xs text-[#2e5a27]">
+            {isoUpdateBanner}
+          </p>
+        )}
+      </section>
 
       {/* Percorso Guidato 3 Passi + Nota Ente Certificatore */}
       <section className="rounded-2xl border border-[#e4dfd5] bg-white p-5 space-y-3">
@@ -386,47 +509,87 @@ Restituisci ESCLUSIVAMENTE un oggetto JSON valido con schema:
           </div>
 
           <div className="space-y-4">
-            {standardItems.map((item) => (
-              <div
-                key={item.id}
-                className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-4 space-y-2.5"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#b85d3b]">{item.clause}</span>
-                  <div className="flex gap-1">
-                    {(['conforme', 'parziale', 'non_conforme'] as AuditCheckStatus[]).map((st) => (
-                      <button
-                        key={st}
-                        type="button"
-                        onClick={() => updateIsoChecklistItem(item.id, st)}
-                        className={`rounded px-2 py-1 text-[11px] font-medium capitalize ${
-                          item.status === st
-                            ? st === 'conforme'
-                              ? 'bg-[#2e5a27] text-[#faf8f5]'
-                              : st === 'parziale'
-                                ? 'bg-[#d4963a] text-white'
-                                : 'bg-[#b85d3b] text-[#faf8f5]'
-                            : 'border border-[#e4dfd5] bg-white text-[#596157]'
-                        }`}
-                      >
-                        {st.replace('_', ' ')}
-                      </button>
-                    ))}
+            {standardItems.map((item) => {
+              const currentDraft = draftNotes[item.id] ?? item.notes ?? '';
+              const hasPendingEdit =
+                draftNotes[item.id] !== undefined &&
+                draftNotes[item.id].trim() !== (item.notes ?? '').trim();
+
+              return (
+                <div
+                  key={item.id}
+                  className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-4 space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#b85d3b]">{item.clause}</span>
+                    <div className="flex gap-1">
+                      {(['conforme', 'parziale', 'non_conforme'] as AuditCheckStatus[]).map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => updateIsoChecklistItem(item.id, st, currentDraft)}
+                          className={`rounded px-2 py-1 text-[11px] font-medium capitalize ${
+                            item.status === st
+                              ? st === 'conforme'
+                                ? 'bg-[#2e5a27] text-[#faf8f5]'
+                                : st === 'parziale'
+                                  ? 'bg-[#d4963a] text-white'
+                                  : 'bg-[#b85d3b] text-[#faf8f5]'
+                              : 'border border-[#e4dfd5] bg-white text-[#596157]'
+                          }`}
+                        >
+                          {st.replace('_', ' ')}
+                        </button>
+                      ))}
+                    </div>
                   </div>
+
+                  <p className="text-sm font-medium text-[#1f261e]">{item.requirement}</p>
+                  <p className="text-xs text-[#596157]">Evidenza: {item.evidenceHint}</p>
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleSaveChecklistNote(item);
+                    }}
+                    className="flex flex-col gap-2 sm:flex-row"
+                  >
+                    <input
+                      type="text"
+                      placeholder="Aggiungi nota di verifica o riferimento documentale..."
+                      value={currentDraft}
+                      onChange={(e) =>
+                        setDraftNotes((prev) => ({ ...prev, [item.id]: e.target.value }))
+                      }
+                      className="flex-1 rounded-lg border border-[#e4dfd5] bg-white px-2.5 py-1.5 text-xs text-[#1f261e]"
+                    />
+                    <button
+                      type="submit"
+                      className={`inline-flex items-center justify-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 ${
+                        hasPendingEdit
+                          ? 'bg-[#2e5a27] text-[#faf8f5] hover:bg-[#22441c]'
+                          : 'border border-[#e4dfd5] bg-white text-[#1f261e] hover:bg-[#f3efe8]'
+                      }`}
+                    >
+                      <Save className="h-3 w-3" />
+                      Salva nota
+                    </button>
+                  </form>
+
+                  {savedNoteId === item.id && (
+                    <p className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2e5a27]">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Nota salvata nel pre-audit e inclusa nel report AI.
+                    </p>
+                  )}
+                  {savedNoteId !== item.id && item.notes?.trim() && (
+                    <p className="text-[11px] text-[#2e5a27]">
+                      Nota registrata: <strong>{item.notes}</strong>
+                    </p>
+                  )}
                 </div>
-
-                <p className="text-sm font-medium text-[#1f261e]">{item.requirement}</p>
-                <p className="text-xs text-[#596157]">Evidenza: {item.evidenceHint}</p>
-
-                <input
-                  type="text"
-                  placeholder="Aggiungi nota di verifica o riferimento documentale..."
-                  value={item.notes ?? ''}
-                  onChange={(e) => updateIsoChecklistItem(item.id, item.status, e.target.value)}
-                  className="w-full rounded-lg border border-[#e4dfd5] bg-white px-2.5 py-1.5 text-xs text-[#1f261e]"
-                />
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <button

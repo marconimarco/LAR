@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
   Award,
@@ -6,28 +6,91 @@ import {
   CheckCircle2,
   Download,
   FileText,
+  PlusCircle,
   Sparkles,
 } from 'lucide-react';
 import { useLar } from '../context/LarContext';
 import { ACADEMY_COURSES } from '../data/seedData';
 import { callAI } from '../services/aiService';
-import type { AcademyCourse, AcademyQuizQuestion } from '../types/lar';
+import type { AcademyCourse, AcademyQuizQuestion, AcademyTopic } from '../types/lar';
 
 export const AcademyPage: React.FC = () => {
-  const { appState, isOnline, recordAcademyCompletion } = useLar();
-  const [selectedCourse, setSelectedCourse] = useState<AcademyCourse>(ACADEMY_COURSES[0]);
+  const { activeProfile, appState, isOnline, recordAcademyCompletion, addAcademyCourse } = useLar();
+
+  const allCourses = useMemo(
+    () => [...(appState.customAcademyCourses ?? []), ...ACADEMY_COURSES],
+    [appState.customAcademyCourses]
+  );
+
+  const [selectedCourseId, setSelectedCourseId] = useState<string>(allCourses[0]?.id ?? 'CRS-ACC');
+  const selectedCourse = useMemo(
+    () => allCourses.find((c) => c.id === selectedCourseId) ?? allCourses[0],
+    [allCourses, selectedCourseId]
+  );
+
   const [quizQuestions, setQuizQuestions] = useState<AcademyQuizQuestion[] | null>(null);
   const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>({});
   const [submittedScore, setSubmittedScore] = useState<number | null>(null);
   const [loadingQuiz, setLoadingQuiz] = useState(false);
   const [quizNotice, setQuizNotice] = useState<string | null>(null);
 
+  // Creazione nuovo manuale operativo + materiale per quiz AI (Proprietario / Cotitolare / Admin)
+  const canCreateManual = activeProfile.role === 'member' || activeProfile.role === 'admin';
+  const [showBuilder, setShowBuilder] = useState(false);
+  const [newTopic, setNewTopic] = useState<AcademyTopic>('Accoglienza');
+  const [newTitle, setNewTitle] = useState('');
+  const [newDuration, setNewDuration] = useState(10);
+  const [newSummary, setNewSummary] = useState('');
+  const [newKeyPointsText, setNewKeyPointsText] = useState('');
+  const [newSectionHeading, setNewSectionHeading] = useState('1. Procedura Operativa Standard');
+  const [newSectionRole, setNewSectionRole] = useState('Personale & Accoglienza');
+  const [newSectionContent, setNewSectionContent] = useState('');
+  const [createdNotice, setCreatedNotice] = useState<string | null>(null);
+
   const handleSelectCourse = (course: AcademyCourse) => {
-    setSelectedCourse(course);
+    setSelectedCourseId(course.id);
     setQuizQuestions(null);
     setSelectedAnswers({});
     setSubmittedScore(null);
     setQuizNotice(null);
+  };
+
+  const handleCreateManual = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!newTitle.trim() || !newSummary.trim() || !newSectionContent.trim()) return;
+
+    const keyPoints = newKeyPointsText
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+
+    const created = addAcademyCourse({
+      topic: newTopic,
+      title: newTitle.trim(),
+      durationMinutes: newDuration,
+      summary: newSummary.trim(),
+      keyPoints: keyPoints.length > 0 ? keyPoints : [newSummary.trim()],
+      manualSections: [
+        {
+          heading: newSectionHeading.trim() || '1. Procedura Operativa',
+          roleFocus: newSectionRole.trim() || 'Staff Agriturismo',
+          content: newSectionContent.trim(),
+        },
+      ],
+    });
+
+    setSelectedCourseId(created.id);
+    setQuizQuestions(null);
+    setSelectedAnswers({});
+    setSubmittedScore(null);
+    setCreatedNotice(
+      `Manuale "${created.title}" salvato a sistema: è subito visibile in elenco e pronto per generare quiz AI sui tuoi contenuti.`
+    );
+    setNewTitle('');
+    setNewSummary('');
+    setNewKeyPointsText('');
+    setNewSectionContent('');
+    setShowBuilder(false);
   };
 
   const handleDownloadCourseManual = () => {
@@ -66,10 +129,20 @@ export const AcademyPage: React.FC = () => {
     setSelectedAnswers({});
     setSubmittedScore(null);
 
+    const sectionsText = (selectedCourse.manualSections ?? [])
+      .map((s) => `${s.heading} (${s.roleFocus}): ${s.content}`)
+      .join('\n');
+
     const result = await callAI({
-      prompt: `Argomento micro-corso L.A.R.: "${selectedCourse.title}" (tema: ${selectedCourse.topic}). Punti chiave: ${selectedCourse.keyPoints.join('; ')}. Genera ESCLUSIVAMENTE un array JSON di 2 domande a scelta multipla per formare il personale agrituristico. Ogni oggetto deve avere chiavi: question (string), options (array di 3 stringhe), correctIndex (numero 0, 1 o 2), explanation (string).`,
+      prompt: `Manuale operativo L.A.R.: "${selectedCourse.title}" (tema: ${selectedCourse.topic}).
+Sintesi: ${selectedCourse.summary}
+Punti chiave: ${selectedCourse.keyPoints.join('; ')}.
+Testo completo del manuale aziendale:
+${sectionsText}
+
+Genera ESCLUSIVAMENTE un array JSON di 3 domande a scelta multipla basate strettamente sui contenuti di questo manuale per formare il personale dell'agriturismo. Ogni oggetto deve avere chiavi: question (string), options (array di 3 stringhe), correctIndex (numero 0, 1 o 2), explanation (string).`,
       systemInstruction:
-        'Sei il formatore dell’Academy Interna L.A.R. Emilia-Romagna. Rispondi esclusivamente con un array JSON valido.',
+        'Sei il formatore dell’Academy Interna L.A.R. Genera domande fedeli al testo del manuale caricato. Rispondi esclusivamente con un array JSON valido.',
       isOnline,
       responseMimeType: 'application/json',
       fallbackGenerator: () => JSON.stringify(selectedCourse.fallbackQuiz),
@@ -105,24 +178,174 @@ export const AcademyPage: React.FC = () => {
 
   return (
     <div className="space-y-8">
-      <div className="border-b border-[#e4dfd5] pb-5">
-        <p className="text-xs font-medium text-[#b85d3b]">
-          Formazione Continua Staff &amp; Associati L.A.R.
-        </p>
-        <h1 className="mt-1 font-serif text-3xl font-semibold text-[#1f261e]">
-          Academy Interna · Manuali Operativi &amp; Quiz AI
-        </h1>
-        <p className="mt-1 text-sm text-[#596157]">
-          Dispense operative scaricabili e micro-corsi pratici su accoglienza rurale, lingue estere, sicurezza HACCP, standard ISO e igiene digitale NIS2 con verifica finale generata via AI.
-        </p>
+      <div className="flex flex-col justify-between gap-4 border-b border-[#e4dfd5] pb-5 lg:flex-row lg:items-end">
+        <div>
+          <p className="text-xs font-medium text-[#b85d3b]">
+            Formazione Interna &amp; Procedure Agriturismo
+          </p>
+          <h1 className="mt-1 font-serif text-3xl font-semibold text-[#1f261e]">
+            Academy Interna · Manuali Operativi &amp; Quiz AI
+          </h1>
+          <p className="mt-1 text-sm text-[#596157]">
+            Crea i tuoi manuali operativi aziendali, consulta i protocolli di rete aggiornati e genera quiz AI basati direttamente sui tuoi materiali.
+          </p>
+        </div>
+
+        {canCreateManual && (
+          <button
+            type="button"
+            onClick={() => setShowBuilder((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#2e5a27] px-4 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] whitespace-nowrap shrink-0"
+          >
+            <PlusCircle className="h-4 w-4" />
+            {showBuilder ? 'Chiudi Editor Manuale' : 'Crea Manuale Operativo'}
+          </button>
+        )}
       </div>
+
+      {createdNotice && (
+        <div className="flex items-center gap-2 rounded-xl border border-[#2e5a27]/30 bg-[#eef3ec] p-3.5 text-xs text-[#2e5a27]">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{createdNotice}</span>
+        </div>
+      )}
+
+      {canCreateManual && showBuilder && (
+        <form
+          onSubmit={handleCreateManual}
+          className="space-y-4 rounded-2xl border border-[#2e5a27]/35 bg-white p-6"
+        >
+          <div className="border-b border-[#e4dfd5] pb-3">
+            <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
+              Nuovo Manuale Operativo Aziendale (per Quiz AI immediato)
+            </h2>
+            <p className="text-xs text-[#596157]">
+              Una volta salvato, il manuale resta nel sistema accanto ai moduli L.A.R. e l’AI genera le verifiche direttamente dal testo inserito.
+            </p>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-4">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[#1f261e]">Titolo Manuale</label>
+              <input
+                type="text"
+                required
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                placeholder="Es. Procedura Apertura Sala Colazioni & Degustazione"
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#1f261e]">Ambito</label>
+              <select
+                value={newTopic}
+                onChange={(e) => setNewTopic(e.target.value as AcademyTopic)}
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+              >
+                <option value="Accoglienza">Accoglienza</option>
+                <option value="Sicurezza">Sicurezza / HACCP</option>
+                <option value="ISO">ISO Qualità / Sostenibilità</option>
+                <option value="Lingue">Lingue Ospitalità</option>
+                <option value="NIS2">NIS2 &amp; Digitale</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#1f261e]">Durata (min)</label>
+              <input
+                type="number"
+                min={3}
+                max={90}
+                required
+                value={newDuration}
+                onChange={(e) => setNewDuration(Number(e.target.value) || 8)}
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 font-mono text-sm tabular-nums"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#1f261e]">Obiettivo e sintesi</label>
+            <input
+              type="text"
+              required
+              value={newSummary}
+              onChange={(e) => setNewSummary(e.target.value)}
+              placeholder="Breve descrizione dello scopo del manuale..."
+              className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div>
+              <label className="block text-xs font-medium text-[#1f261e]">
+                Punti chiave (uno per riga)
+              </label>
+              <textarea
+                rows={4}
+                value={newKeyPointsText}
+                onChange={(e) => setNewKeyPointsText(e.target.value)}
+                placeholder={'Controllare temperatura banco frigo alle 07:30\nEsporre QR allergeni su ogni tavolo'}
+                className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] p-3 text-xs"
+              />
+            </div>
+
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#1f261e]">Titolo Capitolo</label>
+                  <input
+                    type="text"
+                    required
+                    value={newSectionHeading}
+                    onChange={(e) => setNewSectionHeading(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#1f261e]">Ruolo Target</label>
+                  <input
+                    type="text"
+                    required
+                    value={newSectionRole}
+                    onChange={(e) => setNewSectionRole(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-1.5 text-xs"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#1f261e]">
+                  Contenuto dettagliato del manuale (usato dall’AI per i quiz)
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={newSectionContent}
+                  onChange={(e) => setNewSectionContent(e.target.value)}
+                  placeholder="Inserisci istruzioni operative, regole e controlli..."
+                  className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] p-3 text-xs"
+                />
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#2e5a27] px-5 py-2.5 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c]"
+          >
+            <PlusCircle className="h-4 w-4" />
+            Salva Manuale nel Sistema
+          </button>
+        </form>
+      )}
 
       <div className="grid gap-8 lg:grid-cols-12">
         {/* Lista Micro-Corsi */}
         <div className="space-y-3 lg:col-span-4">
-          {ACADEMY_COURSES.map((course) => {
+          {allCourses.map((course) => {
             const completion = appState.academyCompletions.find((c) => c.courseId === course.id);
             const isSelected = selectedCourse.id === course.id;
+            const isCustom = course.id.startsWith('CRS-OWN-');
             return (
               <button
                 key={course.id}
@@ -135,7 +358,10 @@ export const AcademyPage: React.FC = () => {
                 }`}
               >
                 <div className="flex items-center justify-between text-xs text-[#596157]">
-                  <span className="font-semibold text-[#b85d3b]">{course.topic}</span>
+                  <span className="font-semibold text-[#b85d3b]">
+                    {course.topic}
+                    {isCustom ? ' · Manuale Aziendale' : ''}
+                  </span>
                   <span className="font-mono tabular-nums">{course.durationMinutes} min</span>
                 </div>
                 <h2 className="mt-1 font-serif text-base font-semibold text-[#1f261e]">

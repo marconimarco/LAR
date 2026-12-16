@@ -269,6 +269,10 @@ export interface GiftCard {
   recipientName: string;
   senderName: string;
   message: string;
+  agriturismoId?: string;
+  agriturismoName?: string;
+  province?: string;
+  region?: string;
   createdAt: string;
   synced: boolean;
 }
@@ -478,12 +482,16 @@ export interface CircularWasteEntry {
   synced: boolean;
 }
 
+export type EnergyUtilityType = 'Elettricità' | 'Gas' | 'Acqua' | 'Altro';
+
 export interface EnergyReading {
   id: string;
   agriturismoId: string;
   agriturismoName: string;
   podCode: string;
   monthLabel: string;
+  utilityType?: EnergyUtilityType;
+  consumptionUnit?: 'kWh' | 'Smc' | 'mc';
   kwhConsumed: number;
   kwhProducedSolar: number;
   kwhSharedCer: number;
@@ -512,10 +520,13 @@ export interface GrantOpportunity {
   aidIntensityPct: number;
   maxGrantEur: number;
   deadlineLabel: string;
-  eligibleProvinces: EmiliaProvince[];
+  region?: string;
+  eligibleProvinces: string[];
+  eligibleCities?: string[];
   summary: string;
   published?: boolean;
   staffNote?: string;
+  updatedAt?: string;
 }
 
 export interface GrantMatchResult {
@@ -817,7 +828,11 @@ export interface LarAppState {
   grants: GrantOpportunity[];
   adoptableProjects: AdoptableProject[];
   farmEvents: FarmEvent[];
+  customAcademyCourses?: AcademyCourse[];
   legalLastCheckedAt?: string;
   nis2LastRuleCheckAt?: string;
   nis2RuleCheckSummary?: string;
+  isoLastRuleCheckAt?: string;
+  isoRuleCheckSummary?: string;
+  grantsLastRefreshedAt?: string;
 }

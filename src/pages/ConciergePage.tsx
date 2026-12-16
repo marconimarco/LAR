@@ -1,10 +1,30 @@
-import React, { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, Compass, Database, Send } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Clock,
+  Compass,
+  Database,
+  MapPin,
+  Send,
+  Sparkles,
+} from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { AISupervisionPanel } from '../components/ai/AISupervisionPanel';
 import { useLar } from '../context/LarContext';
+import {
+  ITALIAN_REGIONS,
+  ITALY_MAP_VIEWBOX,
+  getProvinceInfo,
+  getRegionById,
+  getRegionForProvince,
+  projectLatLng,
+} from '../data/italyRegionsMap';
 import { MENU_DISHES, PRODUCT_PASSPORTS } from '../data/seedData';
 import { callAI, type SupportedLang } from '../services/aiService';
+import type { Agriturismo } from '../types/lar';
+import { getStructureCoords } from '../utils/quboSolver';
 
 interface ChatMessage {
   id: string;
@@ -78,6 +98,95 @@ export const ConciergePage: React.FC = () => {
   );
   const [ragPrice, setRagPrice] = useState(selectedRagStructure?.pricePerNightEur ?? 110);
   const [ragSavedBanner, setRagSavedBanner] = useState<string | null>(null);
+
+  // Stato Mappa Interattiva Italia (Drilldown Staff L.A.R. -> Regione -> Provincia -> Agriturismo)
+  const [inspectRegionId, setInspectRegionId] = useState<string | null>(null);
+  const [inspectProvince, setInspectProvince] = useState<string>('ALL');
+  const [inspectStructureId, setInspectStructureId] = useState<string>(
+    appState.agriturismi[0]?.id ?? ''
+  );
+  const [staffTestPrompt, setStaffTestPrompt] = useState(
+    'Quali novità, orari degustazione o regole recenti sono presenti per gli ospiti?'
+  );
+  const [staffTestReply, setStaffTestReply] = useState<string>('');
+  const [staffTestLoading, setStaffTestLoading] = useState<boolean>(false);
+
+  const resolveRegionId = (agri: Agriturismo): string => {
+    const byProv = getRegionForProvince(agri.province);
+    if (byProv) return byProv.id;
+    if (agri.region) {
+      const matched = ITALIAN_REGIONS.find(
+        (r) => r.name.toLowerCase() === agri.region?.trim().toLowerCase()
+      );
+      if (matched) return matched.id;
+    }
+    return 'emilia-romagna';
+  };
+
+  const inspectActiveRegion = useMemo(
+    () => (inspectRegionId ? getRegionById(inspectRegionId) ?? null : null),
+    [inspectRegionId]
+  );
+
+  const inspectFarmsByRegion = useMemo(() => {
+    const map = new Map<string, Agriturismo[]>();
+    ITALIAN_REGIONS.forEach((r) => map.set(r.id, []));
+    appState.agriturismi.forEach((agri) => {
+      const regId = resolveRegionId(agri);
+      const list = map.get(regId) ?? [];
+      list.push(agri);
+      map.set(regId, list);
+    });
+    return map;
+  }, [appState.agriturismi]);
+
+  const inspectFilteredFarms = useMemo(() => {
+    return appState.agriturismi.filter((agri) => {
+      if (inspectRegionId && resolveRegionId(agri) !== inspectRegionId) return false;
+      if (inspectProvince !== 'ALL' && agri.province !== inspectProvince) return false;
+      return true;
+    });
+  }, [appState.agriturismi, inspectProvince, inspectRegionId]);
+
+  const inspectedFarm = useMemo(
+    () =>
+      inspectFilteredFarms.find((f) => f.id === inspectStructureId) ??
+      inspectFilteredFarms[0] ??
+      appState.agriturismi[0] ??
+      null,
+    [appState.agriturismi, inspectFilteredFarms, inspectStructureId]
+  );
+
+  const inspectedChronologicalDocs = useMemo(() => {
+    if (!inspectedFarm) return [];
+    const matchingDocs = appState.copilotDocs
+      .filter((doc) => doc.targetName === inspectedFarm.name || doc.topicType === 'evento')
+      .map((doc) => ({
+        id: doc.id,
+        title: doc.title,
+        topicType: doc.topicType,
+        targetName: doc.targetName,
+        content: doc.content,
+        updatedAt: doc.updatedAt,
+        updatedBy: doc.updatedBy,
+      }));
+
+    if (inspectedFarm.ragNotes?.trim()) {
+      matchingDocs.unshift({
+        id: `rag-note-${inspectedFarm.id}`,
+        title: 'Nota Operativa RAG Scheda Struttura',
+        topicType: 'agriturismo',
+        targetName: inspectedFarm.name,
+        content: inspectedFarm.ragNotes,
+        updatedAt: new Date().toISOString(),
+        updatedBy: inspectedFarm.ownerName,
+      });
+    }
+
+    return matchingDocs.sort(
+      (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+    );
+  }, [appState.copilotDocs, inspectedFarm]);
 
   useEffect(() => {
     if (activeProfile.structureId) {
@@ -312,6 +421,33 @@ export const ConciergePage: React.FC = () => {
     void sendPrompt(input);
   };
 
+  const handleStaffVerifyFarmRag = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!inspectedFarm || !staffTestPrompt.trim()) return;
+    setStaffTestLoading(true);
+
+    const docsText = inspectedChronologicalDocs
+      .map((d) => `[${d.title} - ${d.updatedBy}] ${d.content}`)
+      .join('\n');
+
+    const res = await callAI({
+      prompt: `Test verifica qualità RAG Staff L.A.R. esclusivamente per "${inspectedFarm.name}" (${inspectedFarm.municipality}, ${inspectedFarm.province}). Domanda test: "${staffTestPrompt.trim()}"`,
+      systemInstruction: `Rispondi come AI Concierge usando solo i dati reali caricati per ${inspectedFarm.name}. Descrizione: ${inspectedFarm.description}. Specialità: ${inspectedFarm.specialties.join(', ')}. Allergeni: ${inspectedFarm.allergenOptions.join(', ')}. Documenti e note RAG:\n${docsText}`,
+      isOnline,
+      fallbackGenerator: () => {
+        const latest = inspectedChronologicalDocs[0];
+        return `Risposta verificata per ${inspectedFarm.name} (${inspectedFarm.municipality}):\n• Tariffe & Specialità: € ${inspectedFarm.pricePerNightEur}/notte · ${inspectedFarm.specialties.join(', ')}.\n• Allergeni gestiti: ${inspectedFarm.allergenOptions.join(', ')}.\n${
+          latest
+            ? `• Ultimo aggiornamento caricato (${latest.title}): ${latest.content}`
+            : '• Nessun documento o nota RAG personalizzata ancora caricata.'
+        }`;
+      },
+    });
+
+    setStaffTestReply(res.text);
+    setStaffTestLoading(false);
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-4 border-b border-[#e4dfd5] pb-5 sm:flex-row sm:items-end">
@@ -365,59 +501,289 @@ export const ConciergePage: React.FC = () => {
         </div>
       </div>
 
-      {/* Panoramica RAG caricata dai Proprietari (visibile a Staff L.A.R. & Admin) */}
+      {/* Mappa Interattiva RAG Italia per Staff L.A.R. & Admin */}
       {canInspectAllRag && (
-        <section className="rounded-2xl border border-[#e4dfd5] bg-white p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e4dfd5] pb-3">
+        <section className="rounded-2xl border border-[#e4dfd5] bg-white p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4dfd5] pb-4">
             <div className="flex items-center gap-2">
               <Database className="h-4 w-4 text-[#2e5a27]" />
-              <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
-                Panoramica Dati RAG caricati dai Proprietari (Sola Lettura Staff &amp; Regia)
-              </h2>
-            </div>
-            <span className="text-xs text-[#596157]">
-              {appState.agriturismi.filter((a) => Boolean(a.ragNotes?.trim())).length}/
-              {appState.agriturismi.length} strutture con note personalizzate
-            </span>
-          </div>
-
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {appState.agriturismi.map((farm) => (
-              <div
-                key={farm.id}
-                className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-4 text-xs space-y-2"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="font-semibold text-[#1f261e]">{farm.name}</p>
-                    <p className="text-[#596157]">
-                      {farm.municipality} · Titolare: {farm.ownerName}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setChatStructureFilter(farm.id)}
-                    className={`rounded border px-2 py-1 text-[11px] font-medium whitespace-nowrap ${
-                      chatStructureFilter === farm.id
-                        ? 'border-[#2e5a27] bg-[#2e5a27] text-white'
-                        : 'border-[#e4dfd5] bg-white text-[#2e5a27] hover:bg-[#eef3ec]'
-                    }`}
-                  >
-                    {chatStructureFilter === farm.id ? 'Attiva in chat' : 'Chiedi su questa'}
-                  </button>
-                </div>
-                <p className="text-[#596157]">
-                  <strong className="text-[#1f261e]">Specialità:</strong> {farm.specialties.join(', ')}
-                </p>
-                <p className="text-[#596157]">
-                  <strong className="text-[#1f261e]">Allergeni:</strong> {farm.allergenOptions.join(', ')}
-                </p>
-                <p className={farm.ragNotes ? 'text-[#2e5a27]' : 'text-[#596157]'}>
-                  <strong className="text-[#1f261e]">Note RAG gestore:</strong>{' '}
-                  {farm.ragNotes?.trim() ? farm.ragNotes : 'Nessuna nota aggiuntiva caricata finora'}
+              <div>
+                <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
+                  Mappa Verifica Dati RAG &amp; Test AI per Agriturismo
+                </h2>
+                <p className="text-xs text-[#596157]">
+                  Seleziona Italia → Regione → Provincia/Città → Agriturismo per ispezionare in ordine cronologico i materiali caricati e testare subito la risposta AI.
                 </p>
               </div>
-            ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Filtra regione mappa RAG"
+                value={inspectRegionId ?? 'ALL'}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setInspectRegionId(val === 'ALL' ? null : val);
+                  setInspectProvince('ALL');
+                }}
+                className="rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-1.5 text-xs font-medium text-[#1f261e]"
+              >
+                <option value="ALL">Tutta l’Italia</option>
+                {ITALIAN_REGIONS.map((reg) => {
+                  const cnt = inspectFarmsByRegion.get(reg.id)?.length ?? 0;
+                  return (
+                    <option key={reg.id} value={reg.id}>
+                      {reg.name} ({cnt})
+                    </option>
+                  );
+                })}
+              </select>
+
+              {inspectActiveRegion && (
+                <select
+                  aria-label="Filtra provincia mappa RAG"
+                  value={inspectProvince}
+                  onChange={(e) => setInspectProvince(e.target.value)}
+                  className="rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-1.5 text-xs font-medium text-[#1f261e]"
+                >
+                  <option value="ALL">Tutte le province ({inspectActiveRegion.name})</option>
+                  {inspectActiveRegion.provinces.map((p) => (
+                    <option key={p.code} value={p.code}>
+                      {p.name} ({p.code})
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {inspectActiveRegion && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInspectRegionId(null);
+                    setInspectProvince('ALL');
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#2e5a27]/30 bg-[#eef3ec] px-3 py-1.5 text-xs font-medium text-[#2e5a27] whitespace-nowrap"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Italia
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-12 items-start">
+            {/* Cartina SVG Italia / Regione + Selettore Agriturismo */}
+            <div className="lg:col-span-5 space-y-3">
+              <div className="overflow-hidden rounded-xl border border-[#e4dfd5] bg-[#f7f4ee] p-3">
+                <svg
+                  viewBox={inspectActiveRegion ? inspectActiveRegion.zoomViewBox : ITALY_MAP_VIEWBOX}
+                  preserveAspectRatio="xMidYMid meet"
+                  className="h-72 w-full"
+                  role="img"
+                  aria-label="Mappa Italia ispezione documenti RAG"
+                >
+                  {ITALIAN_REGIONS.map((reg) => {
+                    const count = inspectFarmsByRegion.get(reg.id)?.length ?? 0;
+                    const isSelected = inspectActiveRegion?.id === reg.id;
+                    const scale = inspectActiveRegion ? inspectActiveRegion.zoomBox.width / 600 : 1;
+                    return (
+                      <path
+                        key={reg.id}
+                        d={reg.path}
+                        fill={
+                          isSelected
+                            ? '#e9f2e6'
+                            : count > 0
+                              ? '#eef4ec'
+                              : inspectActiveRegion
+                                ? '#efeae1'
+                                : '#ffffff'
+                        }
+                        stroke={isSelected ? '#2e5a27' : count > 0 ? '#6f8f69' : '#cfc7b8'}
+                        strokeWidth={(isSelected ? 2.2 : 1.1) * scale}
+                        onClick={() => {
+                          setInspectRegionId(reg.id);
+                          setInspectProvince('ALL');
+                        }}
+                        className="cursor-pointer transition-colors hover:fill-[#dde8da]"
+                      />
+                    );
+                  })}
+
+                  {appState.agriturismi.map((farm) => {
+                    const c = getStructureCoords(farm);
+                    const pt = projectLatLng(c.lat, c.lng);
+                    const scale = inspectActiveRegion ? inspectActiveRegion.zoomBox.width / 600 : 1;
+                    const isSelectedFarm = inspectedFarm?.id === farm.id;
+                    return (
+                      <g
+                        key={farm.id}
+                        onClick={() => {
+                          setInspectRegionId(resolveRegionId(farm));
+                          setInspectProvince(farm.province);
+                          setInspectStructureId(farm.id);
+                          setStaffTestReply('');
+                        }}
+                        className="cursor-pointer"
+                      >
+                        <circle
+                          cx={pt.x}
+                          cy={pt.y}
+                          r={(isSelectedFarm ? 8.5 : 5.5) * scale}
+                          fill={isSelectedFarm ? '#b85d3b' : '#2e5a27'}
+                          stroke="#ffffff"
+                          strokeWidth={1.8 * scale}
+                        />
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-[#596157]">
+                  Agriturismi nel territorio ({inspectFilteredFarms.length})
+                </p>
+                <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+                  {inspectFilteredFarms.map((farm) => {
+                    const active = inspectedFarm?.id === farm.id;
+                    const provInfo = getProvinceInfo(farm.province);
+                    return (
+                      <button
+                        key={farm.id}
+                        type="button"
+                        onClick={() => {
+                          setInspectStructureId(farm.id);
+                          setStaffTestReply('');
+                        }}
+                        className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-xs transition-colors ${
+                          active
+                            ? 'border-[#2e5a27] bg-[#eef3ec] text-[#1f261e]'
+                            : 'border-[#e4dfd5] bg-[#faf8f5] text-[#596157] hover:bg-white'
+                        }`}
+                      >
+                        <div>
+                          <p className="font-semibold text-[#1f261e]">{farm.name}</p>
+                          <p className="text-[11px]">
+                            {farm.municipality} · {provInfo?.name ?? farm.province}
+                          </p>
+                        </div>
+                        <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[#2e5a27]">
+                          <MapPin className="h-3 w-3" />
+                          {farm.province}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Dettaglio Cronologico Documenti + Test AI su Singolo Agriturismo */}
+            <div className="lg:col-span-7 space-y-4">
+              {inspectedFarm ? (
+                <>
+                  <div className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-4 space-y-2">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-[#b85d3b]">
+                          {inspectedFarm.region ?? 'Emilia-Romagna'} · {inspectedFarm.municipality} ({inspectedFarm.province})
+                        </p>
+                        <h3 className="font-serif text-xl font-semibold text-[#1f261e]">
+                          {inspectedFarm.name}
+                        </h3>
+                        <p className="text-xs text-[#596157]">
+                          Titolare: {inspectedFarm.ownerName} · Specialità: {inspectedFarm.specialties.join(', ')}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setChatStructureFilter(inspectedFarm.id)}
+                        className="rounded-lg border border-[#2e5a27] bg-white px-3 py-1.5 text-xs font-medium text-[#2e5a27] hover:bg-[#eef3ec] whitespace-nowrap"
+                      >
+                        Imposta anche in chat sotto
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Cronologia Documenti & Note RAG caricati */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <h4 className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1f261e]">
+                        <Clock className="h-3.5 w-3.5 text-[#2e5a27]" />
+                        Cronologia Dati &amp; Documenti RAG Caricati ({inspectedChronologicalDocs.length})
+                      </h4>
+                      <span className="text-[11px] text-[#596157]">Più recenti in alto</span>
+                    </div>
+
+                    {inspectedChronologicalDocs.length === 0 ? (
+                      <p className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-4 text-xs text-[#596157]">
+                        Nessun documento o nota personalizzata caricata finora per questa struttura.
+                      </p>
+                    ) : (
+                      <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+                        {inspectedChronologicalDocs.map((doc) => (
+                          <article
+                            key={doc.id}
+                            className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3.5 text-xs space-y-1"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-[#1f261e]">{doc.title}</span>
+                              <span className="font-mono text-[11px] text-[#596157] tabular-nums">
+                                {new Date(doc.updatedAt).toLocaleString('it-IT')}
+                              </span>
+                            </div>
+                            <p className="leading-relaxed text-[#596157]">{doc.content}</p>
+                            <p className="text-[11px] text-[#2e5a27]">
+                              Caricato da: {doc.updatedBy} ({doc.topicType})
+                            </p>
+                          </article>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Test Immediato AI su questo Agriturismo */}
+                  <form
+                    onSubmit={handleStaffVerifyFarmRag}
+                    className="space-y-3 rounded-xl border border-[#2e5a27]/30 bg-[#eef3ec]/50 p-4"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="h-4 w-4 text-[#2e5a27]" />
+                      <h4 className="text-xs font-semibold text-[#1f261e]">
+                        Prova Risposta AI sui Dati di {inspectedFarm.name}
+                      </h4>
+                    </div>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <input
+                        type="text"
+                        value={staffTestPrompt}
+                        onChange={(e) => setStaffTestPrompt(e.target.value)}
+                        placeholder="Chiedi qualcosa su ciò che ha caricato questo agriturismo..."
+                        className="flex-1 rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs text-[#1f261e]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={staffTestLoading || !staffTestPrompt.trim()}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#2e5a27] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#22441c] disabled:opacity-50 whitespace-nowrap shrink-0"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        {staffTestLoading ? 'Verifica...' : 'Testa Risposta'}
+                      </button>
+                    </div>
+                    {staffTestReply && (
+                      <div className="rounded-lg border border-[#e4dfd5] bg-white p-3 text-xs leading-relaxed text-[#1f261e] whitespace-pre-line">
+                        {staffTestReply}
+                      </div>
+                    )}
+                  </form>
+                </>
+              ) : (
+                <p className="text-xs text-[#596157]">
+                  Nessun agriturismo presente nella regione o provincia selezionata.
+                </p>
+              )}
+            </div>
           </div>
         </section>
       )}

@@ -13,6 +13,10 @@ import {
   saveSimulatedOffline,
 } from '../services/storageService';
 import type {
+  AcademyCourse,
+  AcademyManualSection,
+  AcademyQuizQuestion,
+  AcademyTopic,
   AdoptableProject,
   AdoptionKind,
   Agriturismo,
@@ -34,6 +38,7 @@ import type {
   EncryptedDocCategory,
   EncryptedVaultDocument,
   EnergyReading,
+  EnergyUtilityType,
   EquipmentBooking,
   ExchangeStatus,
   FarmEvent,
@@ -46,6 +51,7 @@ import type {
   InstitutionalGuestRecord,
   IsoAuditAiReport,
   IsoAuditRecord,
+  IsoChecklistItem,
   IsoStandardCode,
   LarAppState,
   LegalComplianceSection,
@@ -183,6 +189,7 @@ interface NewGiftCardInput {
   recipientName: string;
   senderName: string;
   message: string;
+  agriturismoId?: string;
 }
 
 interface NewInstitutionalRecordInput {
@@ -243,6 +250,8 @@ interface NewEnergyReadingInput {
   agriturismoId: string;
   podCode: string;
   monthLabel: string;
+  utilityType?: EnergyUtilityType;
+  consumptionUnit?: 'kWh' | 'Smc' | 'mc';
   kwhConsumed: number;
   kwhProducedSolar: number;
   kwhSharedCer: number;
@@ -459,6 +468,17 @@ interface LarContextValue {
     evidenceHint: string;
   }) => Nis2ChecklistItem;
   markNis2RuleChecked: (summary: string) => void;
+  addAcademyCourse: (input: {
+    topic: AcademyTopic;
+    title: string;
+    durationMinutes: number;
+    summary: string;
+    keyPoints: string[];
+    manualSections: AcademyManualSection[];
+    fallbackQuiz?: AcademyQuizQuestion[];
+  }) => AcademyCourse;
+  markIsoRuleChecked: (summary: string, extraItems?: IsoChecklistItem[]) => void;
+  refreshGrantsCatalog: (incomingGrants?: GrantOpportunity[]) => void;
   resetDemoData: () => void;
 }
 
@@ -1201,6 +1221,10 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const issueGiftCard = useCallback(
     (input: NewGiftCardInput): GiftCard => {
+      const targetStructure =
+        appState.agriturismi.find((a) => a.id === input.agriturismoId) ??
+        appState.agriturismi.find((a) => a.id === activeProfile.structureId) ??
+        appState.agriturismi[0];
       const existingCodes = new Set(appState.giftCards.map((g) => g.code.toUpperCase()));
       let code = `LAR-ER-2026-${Math.floor(1000 + Math.random() * 8999)}`;
       while (existingCodes.has(code)) {
@@ -1211,17 +1235,21 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         code,
         amountEur: input.amountEur,
         remainingEur: input.amountEur,
-        recipientName: input.recipientName,
-        senderName: input.senderName,
-        message: input.message,
+        recipientName: input.recipientName.trim() || 'Visitatore Ospite',
+        senderName: input.senderName.trim() || activeProfile.fullName,
+        message: input.message.trim(),
+        agriturismoId: targetStructure?.id,
+        agriturismoName: targetStructure?.name ?? 'Rete L.A.R.',
+        province: targetStructure?.province ?? 'BO',
+        region: targetStructure?.region ?? 'Emilia-Romagna',
         createdAt: new Date().toISOString(),
         synced: isOnline,
       };
 
       const syncEntry = enqueueSyncOperation(
         'GIFT_CARD_EMISSIONE',
-        `Emessa Gift Card € ${input.amountEur} per ${input.recipientName}`,
-        input.senderName
+        `Emessa Gift Card € ${input.amountEur} per ${gift.recipientName}`,
+        gift.senderName
       );
 
       setAppState((prev) => ({
@@ -1232,7 +1260,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       return gift;
     },
-    [appState.giftCards, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, activeProfile.structureId, appState.agriturismi, appState.giftCards, enqueueSyncOperation, isOnline]
   );
 
   const redeemGiftCardToFidelity = useCallback(
@@ -1839,6 +1867,8 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         agriturismoName: structureName,
         podCode: input.podCode.trim().toUpperCase(),
         monthLabel: input.monthLabel.trim(),
+        utilityType: input.utilityType ?? 'Elettricità',
+        consumptionUnit: input.consumptionUnit ?? 'kWh',
         kwhConsumed: input.kwhConsumed,
         kwhProducedSolar: input.kwhProducedSolar,
         kwhSharedCer: input.kwhSharedCer,
@@ -2048,10 +2078,11 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addMaintenanceItem = useCallback(
     (input: NewMaintenanceItemInput): MaintenanceScheduleItem => {
       const structure = appState.agriturismi.find((a) => a.id === input.agriturismoId);
+      const structureName = structure?.name ?? 'Podere San Giorgio';
       const item: MaintenanceScheduleItem = {
         id: `MNT-${Math.floor(200 + Math.random() * 799)}`,
         agriturismoId: input.agriturismoId,
-        agriturismoName: structure?.name ?? 'Podere San Giorgio',
+        agriturismoName: structureName,
         assetName: input.assetName.trim(),
         category: input.category,
         dueDate: input.dueDate,
@@ -2062,21 +2093,43 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         synced: isOnline,
       };
 
+      const calendarCategory: FieldLogCategory =
+        input.category === 'Impianto Cantina' ? 'cantina' : 'campagna';
+
+      const linkedCalendarLog: FieldLogEntry = {
+        id: `LOG-MNT-${Date.now().toString(36).toUpperCase()}`,
+        agriturismoId: input.agriturismoId,
+        agriturismoName: structureName,
+        authorName: activeProfile.fullName,
+        authorRole: activeProfile.role,
+        category: calendarCategory,
+        title: `Scadenza manutenzione: ${item.assetName}`,
+        quantityLabel: `${item.category}${item.meterReading ? ` · ${item.meterReading}` : ''}`,
+        notes:
+          item.notes ||
+          `Controllo programmato ogni ${item.intervalMonths} mesi (generato automaticamente da Mezzi & Manutenzioni).`,
+        scheduledDate: item.dueDate,
+        completed: false,
+        timestamp: new Date().toISOString(),
+        synced: isOnline,
+      };
+
       const syncEntry = enqueueSyncOperation(
         'SHARING_ATTREZZATURE',
-        `Nuova scadenza manutenzione: ${item.assetName}`,
+        `Nuova scadenza manutenzione: ${item.assetName} (registrata anche in Calendario Campagna/Cantina)`,
         activeProfile.fullName
       );
 
       setAppState((prev) => ({
         ...prev,
         maintenanceItems: [item, ...prev.maintenanceItems],
+        fieldLogs: [linkedCalendarLog, ...prev.fieldLogs],
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
 
       return item;
     },
-    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, activeProfile.role, appState.agriturismi, enqueueSyncOperation, isOnline]
   );
 
   const completeMaintenanceItem = useCallback(
@@ -2618,6 +2671,101 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   }, []);
 
+  const addAcademyCourse = useCallback(
+    (input: {
+      topic: AcademyTopic;
+      title: string;
+      durationMinutes: number;
+      summary: string;
+      keyPoints: string[];
+      manualSections: AcademyManualSection[];
+      fallbackQuiz?: AcademyQuizQuestion[];
+    }): AcademyCourse => {
+      const cleanTitle = input.title.trim();
+      const firstPoint = input.keyPoints[0] ?? input.summary.trim();
+      const defaultQuiz: AcademyQuizQuestion[] =
+        input.fallbackQuiz && input.fallbackQuiz.length > 0
+          ? input.fallbackQuiz
+          : [
+              {
+                question: `Qual è il punto operativo chiave del manuale "${cleanTitle}"?`,
+                options: [
+                  firstPoint,
+                  'Rimandare la verifica alla stagione successiva',
+                  'Delegare senza alcuna registrazione scritta',
+                ],
+                correctIndex: 0,
+                explanation: `Il manuale aziendale evidenzia: ${firstPoint}`,
+              },
+              {
+                question: `Chi è tenuto ad applicare la procedura "${cleanTitle}" in agriturismo?`,
+                options: [
+                  'Solo gli ospiti esterni al check-out',
+                  'Il personale e i responsabili indicati nelle sezioni del manuale',
+                  'Nessuno, è solo materiale promozionale',
+                ],
+                correctIndex: 1,
+                explanation:
+                  'Ogni manuale operativo L.A.R. definisce i ruoli aziendali responsabili della corretta esecuzione.',
+              },
+            ];
+
+      const course: AcademyCourse = {
+        id: `CRS-OWN-${Date.now().toString(36).toUpperCase()}`,
+        topic: input.topic,
+        title: cleanTitle,
+        durationMinutes: Math.max(3, input.durationMinutes),
+        summary: input.summary.trim(),
+        keyPoints: input.keyPoints.filter((k) => k.trim().length > 0),
+        manualSections: input.manualSections.filter((s) => s.heading.trim() && s.content.trim()),
+        fallbackQuiz: defaultQuiz,
+      };
+
+      setAppState((prev) => ({
+        ...prev,
+        customAcademyCourses: [course, ...(prev.customAcademyCourses ?? [])],
+      }));
+      return course;
+    },
+    []
+  );
+
+  const markIsoRuleChecked = useCallback((summary: string, extraItems?: IsoChecklistItem[]) => {
+    setAppState((prev) => {
+      const existingIds = new Set(prev.isoChecklist.map((i) => i.id));
+      const newOnes = (extraItems ?? []).filter((item) => !existingIds.has(item.id));
+      return {
+        ...prev,
+        isoChecklist: newOnes.length > 0 ? [...prev.isoChecklist, ...newOnes] : prev.isoChecklist,
+        isoLastRuleCheckAt: new Date().toISOString(),
+        isoRuleCheckSummary: summary,
+      };
+    });
+  }, []);
+
+  const refreshGrantsCatalog = useCallback((incomingGrants?: GrantOpportunity[]) => {
+    const nowIso = new Date().toISOString();
+    setAppState((prev) => {
+      const base = prev.grants;
+      if (!incomingGrants || incomingGrants.length === 0) {
+        return {
+          ...prev,
+          grants: base.map((g) => ({ ...g, updatedAt: nowIso })),
+          grantsLastRefreshedAt: nowIso,
+        };
+      }
+      const byId = new Map(base.map((g) => [g.id, g]));
+      for (const nextG of incomingGrants) {
+        byId.set(nextG.id, { ...nextG, published: true, updatedAt: nowIso });
+      }
+      return {
+        ...prev,
+        grants: Array.from(byId.values()),
+        grantsLastRefreshedAt: nowIso,
+      };
+    });
+  }, []);
+
   const resetDemoData = useCallback(() => {
     setAppState(INITIAL_APP_STATE);
     saveAppState(INITIAL_APP_STATE);
@@ -2705,6 +2853,9 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       markLegalChecked,
       addNis2ChecklistItem,
       markNis2RuleChecked,
+      addAcademyCourse,
+      markIsoRuleChecked,
+      refreshGrantsCatalog,
       resetDemoData,
     }),
     [
@@ -2780,6 +2931,9 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       markLegalChecked,
       addNis2ChecklistItem,
       markNis2RuleChecked,
+      addAcademyCourse,
+      markIsoRuleChecked,
+      refreshGrantsCatalog,
       resetDemoData,
     ]
   );

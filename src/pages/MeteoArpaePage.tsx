@@ -145,6 +145,8 @@ export const MeteoArpaePage: React.FC = () => {
     [liveStations]
   );
 
+  const isMemberLocked = activeProfile.role === 'member' && Boolean(activeProfile.structureId);
+
   const selectedStructure =
     appState.agriturismi.find((a) => a.id === selectedStructureId) ?? appState.agriturismi[0];
 
@@ -152,6 +154,11 @@ export const MeteoArpaePage: React.FC = () => {
     () =>
       weatherStations.find((a) => a.province === selectedStructure.province) ?? weatherStations[0],
     [selectedStructure.province, weatherStations]
+  );
+
+  const structureDamagePhotos = useMemo(
+    () => appState.damagePhotos.filter((rec) => rec.agriturismoId === selectedStructure.id),
+    [appState.damagePhotos, selectedStructure.id]
   );
 
   const handleGeneratePreventiveAi = async () => {
@@ -291,6 +298,7 @@ Genera una checklist operativa preventiva di 4 punti chiari per proteggere coltu
           <select
             aria-label="Struttura per bollettino ARPAE"
             value={selectedStructureId}
+            disabled={isMemberLocked}
             onChange={(e) => {
               const nextId = e.target.value;
               setSelectedStructureId(nextId);
@@ -304,7 +312,7 @@ Genera una checklist operativa preventiva di 4 punti chiari per proteggere coltu
                 });
               }
             }}
-            className="rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs font-medium text-[#1f261e]"
+            className="rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs font-medium text-[#1f261e] disabled:opacity-80"
           >
             {appState.agriturismi.map((agri) => (
               <option key={agri.id} value={agri.id}>
@@ -456,13 +464,13 @@ Genera una checklist operativa preventiva di 4 punti chiari per proteggere coltu
           )}
         </section>
 
-        {/* Quadro regionale Live 6 province */}
+        {/* Dettaglio Bollettino & Sensori della Struttura Selezionata */}
         <section className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-6">
           <div className="flex items-center justify-between gap-2 border-b border-[#e4dfd5] pb-3">
             <div className="flex items-center gap-2">
               <ShieldAlert className="h-4 w-4 text-[#2e5a27]" />
               <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
-                Quadro Meteo Live Emilia-Romagna
+                Stato Operativo · {selectedStructure.name}
               </h2>
             </div>
             <span
@@ -479,41 +487,35 @@ Genera una checklist operativa preventiva di 4 punti chiari per proteggere coltu
           <p className="rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-[11px] text-[#596157]">
             {isLiveSource && liveFetchedAt ? (
               <>
-                <strong>Feed Live Attivo (Open-Meteo Forecast + Air Quality):</strong> aggiornato alle{' '}
+                <strong>Feed Live Attivo per {selectedStructure.municipality}:</strong> aggiornato alle{' '}
                 <span className="font-mono">{new Date(liveFetchedAt).toLocaleTimeString('it-IT')}</span>{' '}
-                sulle coordinate dei 6 agriturismi L.A.R. con soglie allerta ARPAE Emilia-Romagna.
+                sulle coordinate del tuo podere ({coords.lat}, {coords.lng}).
               </>
             ) : (
               <>
-                <strong>Modalità Offline / Fallback:</strong> in assenza di rete vengono mostrati gli ultimi bollettini provinciali salvati localmente.
+                <strong>Modalità Offline / Fallback:</strong> bollettino locale specifico per {selectedStructure.name} ({selectedStructure.municipality}).
               </>
             )}
           </p>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            {weatherStations.map((alert) => (
-              <div
-                key={alert.id}
-                className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3.5 text-xs space-y-1.5"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono font-semibold text-[#1f261e]">
-                    Prov. {alert.province}
-                    {alert.currentTempC !== undefined ? ` · ${alert.currentTempC}°C` : ''}
-                  </span>
-                  <span
-                    className={`rounded border px-2 py-0.5 text-[10px] font-semibold uppercase ${ALERT_BADGE_STYLES[alert.level]}`}
-                  >
-                    {alert.level}
-                  </span>
-                </div>
-                <p className="font-medium text-[#1f261e]">{alert.phenomenon}</p>
-                <p className="font-mono text-[11px] text-[#596157]">
-                  {alert.rainMmForecast} mm · Vento {alert.windKmhMax} km/h
-                  {alert.soilMoisturePct !== undefined ? ` · Suolo ${alert.soilMoisturePct}%` : ''}
-                </p>
-              </div>
-            ))}
+            <div className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-4 text-xs space-y-1.5">
+              <p className="text-[11px] font-semibold text-[#2e5a27]">Dotazioni &amp; Colture Monitorate</p>
+              <p className="font-medium text-[#1f261e]">{selectedStructure.specialties.join(' · ')}</p>
+              <p className="text-[#596157]">
+                {selectedStructure.ebikeCharging ? 'Colonnine E-Bike attive' : 'Nessuna colonnina e-bike'} ·{' '}
+                {selectedStructure.workation.enabled ? 'Postazioni Workation attive' : 'Ospitalità tradizionale'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-4 text-xs space-y-1.5">
+              <p className="text-[11px] font-semibold text-[#b85d3b]">Coordinate Stazione Podere</p>
+              <p className="font-mono font-semibold text-[#1f261e]">
+                Lat {coords.lat} · Lng {coords.lng}
+              </p>
+              <p className="text-[#596157]">
+                Provincia {selectedStructure.province} · {selectedStructure.region ?? 'Emilia-Romagna'}
+              </p>
+            </div>
           </div>
         </section>
       </div>
@@ -633,7 +635,7 @@ Genera una checklist operativa preventiva di 4 punti chiari per proteggere coltu
 
         <section className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-7">
           <h2 className="border-b border-[#e4dfd5] pb-3 font-serif text-lg font-semibold text-[#1f261e]">
-            Archivio Perizie Assicurative ({appState.damagePhotos.length})
+            Perizie Assicurative · {selectedStructure.name} ({structureDamagePhotos.length})
           </h2>
 
           <p className="rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-[11px] text-[#596157]">
@@ -641,7 +643,11 @@ Genera una checklist operativa preventiva di 4 punti chiari per proteggere coltu
           </p>
 
           <div className="space-y-4">
-            {appState.damagePhotos.map((rec) => (
+            {structureDamagePhotos.length === 0 ? (
+              <p className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-5 text-xs text-[#596157]">
+                Nessuna segnalazione danno registrata per {selectedStructure.name}.
+              </p>
+            ) : structureDamagePhotos.map((rec) => (
               <article
                 key={rec.id}
                 className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-4 space-y-3"

@@ -6,14 +6,16 @@ import {
   FileText,
   Mail,
   MessageSquareQuote,
+  Send,
   Sparkles,
   Trash2,
   TrendingUp,
   Upload,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { AISupervisionPanel } from '../components/ai/AISupervisionPanel';
 import { useLar } from '../context/LarContext';
-import { callAI } from '../services/aiService';
+import { callAI, type SupportedLang } from '../services/aiService';
 import type {
   CopilotDocTopicType,
   DynamicPricingSuggestion,
@@ -78,6 +80,15 @@ export const CopilotGestorePage: React.FC = () => {
   const [pricingRawJson, setPricingRawJson] = useState<string>('');
   const [pricingNotice, setPricingNotice] = useState<string | null>(null);
   const [loadingPricing, setLoadingPricing] = useState(false);
+
+  // Simulatore Test Live AI Concierge 24/7 direttamente in pagina Gestore
+  const [conciergeTestLang, setConciergeTestLang] = useState<SupportedLang>('it');
+  const [conciergeTestQuery, setConciergeTestQuery] = useState(
+    'Quali orari di check-in, degustazioni o opzioni senza glutine offrite?'
+  );
+  const [conciergeTestReply, setConciergeTestReply] = useState<string>('');
+  const [conciergeTestNotice, setConciergeTestNotice] = useState<string | null>(null);
+  const [loadingConciergeTest, setLoadingConciergeTest] = useState(false);
 
   const isMemberLocked = activeProfile.role === 'member' && Boolean(activeProfile.structureId);
   const [selectedStructureId, setSelectedStructureId] = useState<string>(
@@ -260,6 +271,44 @@ Documenti di riferimento caricati in archivio:\n${docsContextSummary}`,
     }
     setPricingNotice(result.notice);
     setLoadingPricing(false);
+  };
+
+  const handleTestConciergeWithDocs = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!conciergeTestQuery.trim() || !myStructure) return;
+    setLoadingConciergeTest(true);
+    setConciergeTestNotice(null);
+
+    const structureDocs = appState.copilotDocs.filter(
+      (d) =>
+        d.targetName === myStructure.name ||
+        d.topicType === 'evento'
+    );
+
+    const docsBlock =
+      structureDocs.length > 0
+        ? structureDocs.map((d) => `[${d.topicType}: ${d.targetName} - ${d.title}] ${d.content}`).join('\n')
+        : 'Nessun documento caricato ancora per questa struttura.';
+
+    const result = await callAI({
+      prompt: `Lingua risposta: ${conciergeTestLang.toUpperCase()}. Domanda di prova dell'ospite rivolta a ${myStructure.name} (${myStructure.municipality}): "${conciergeTestQuery.trim()}"`,
+      systemInstruction: `Sei AI Concierge 24/7 per gli ospiti dell'agriturismo "${myStructure.name}". Rispondi basandoti esclusivamente sui dati della scheda struttura (${myStructure.description}; Specialità: ${myStructure.specialties.join(', ')}; Allergeni: ${myStructure.allergenOptions.join(', ')}; Note RAG: ${myStructure.ragNotes ?? 'nessuna'}) e sui documenti caricati:\n${docsBlock}`,
+      isOnline,
+      fallbackGenerator: () => {
+        const latestDoc = structureDocs[0];
+        return `Risposta AI Concierge (${conciergeTestLang.toUpperCase()}) per ${myStructure.name}:\n• Dati struttura: € ${myStructure.pricePerNightEur}/notte, specialità ${myStructure.specialties.join(', ')}, allergeni ${myStructure.allergenOptions.join(', ')}.\n${
+          myStructure.ragNotes ? `• Note RAG gestore: ${myStructure.ragNotes}\n` : ''
+        }${
+          latestDoc
+            ? `• Dal documento caricato "${latestDoc.title}": ${latestDoc.content}`
+            : '• Suggerimento: carica almeno una scheda operativa sopra per arricchire le risposte.'
+        }`;
+      },
+    });
+
+    setConciergeTestReply(result.text);
+    setConciergeTestNotice(result.notice);
+    setLoadingConciergeTest(false);
   };
 
   return (
@@ -495,6 +544,70 @@ Documenti di riferimento caricati in archivio:\n${docsContextSummary}`,
               ))}
             </div>
           </div>
+        </div>
+
+        {/* Test Live unificato AI Concierge 24/7 con i documenti appena caricati */}
+        <div className="border-t border-[#e4dfd5] pt-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-serif text-base font-semibold text-[#1f261e]">
+                Testa Subito l’AI Concierge 24/7 con i Tuoi Documenti
+              </h3>
+              <p className="text-xs text-[#596157]">
+                Verifica in tempo reale cosa risponde l’assistente agli ospiti quando chiedono informazioni su {myStructure.name} usando i documenti caricati qui sopra.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="flex rounded-lg border border-[#e4dfd5] bg-[#faf8f5] p-0.5 text-[11px]">
+                {(['it', 'en', 'de', 'fr'] as SupportedLang[]).map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => setConciergeTestLang(code)}
+                    className={`rounded-md px-2 py-1 font-semibold uppercase ${
+                      conciergeTestLang === code ? 'bg-[#2e5a27] text-white' : 'text-[#596157]'
+                    }`}
+                  >
+                    {code}
+                  </button>
+                ))}
+              </div>
+              <Link
+                to="/concierge"
+                className="text-xs font-medium text-[#2e5a27] underline whitespace-nowrap"
+              >
+                Apri Chat Ospite completa →
+              </Link>
+            </div>
+          </div>
+
+          <form onSubmit={handleTestConciergeWithDocs} className="flex flex-col gap-2 sm:flex-row">
+            <input
+              type="text"
+              value={conciergeTestQuery}
+              onChange={(e) => setConciergeTestQuery(e.target.value)}
+              placeholder="Simula una domanda dell'ospite (es. Orari cantina, parcheggio e-bike, celiachia)..."
+              className="flex-1 rounded-xl border border-[#e4dfd5] bg-[#faf8f5] px-3.5 py-2 text-xs text-[#1f261e]"
+            />
+            <button
+              type="submit"
+              disabled={loadingConciergeTest || !conciergeTestQuery.trim()}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#b85d3b] px-4 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#94482c] disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              <Send className="h-3.5 w-3.5" />
+              {loadingConciergeTest ? 'Test in corso...' : 'Simula Risposta Ospite'}
+            </button>
+          </form>
+
+          {conciergeTestNotice && (
+            <p className="text-xs text-[#b85d3b]">{conciergeTestNotice}</p>
+          )}
+
+          {conciergeTestReply && (
+            <div className="rounded-xl border border-[#2e5a27]/25 bg-[#eef3ec]/70 p-4 text-xs leading-relaxed text-[#1f261e] whitespace-pre-line">
+              {conciergeTestReply}
+            </div>
+          )}
         </div>
       </section>
 

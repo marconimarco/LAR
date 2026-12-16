@@ -1,13 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Leaf,
-  MapPin,
   Package,
-  Play,
+  RefreshCw,
   Route,
   Save,
   Timer,
+  Wine,
 } from 'lucide-react';
 import { useLar } from '../context/LarContext';
 import {
@@ -39,27 +39,11 @@ export const QuantumRoutingPage: React.FC = () => {
     activeProfile.structureId ?? appState.agriturismi[0]?.id ?? 'agri-podere-sg';
 
   const [depotId, setDepotId] = useState<string>(defaultDepotId);
-  const [selectedStopIds, setSelectedStopIds] = useState<string[]>(() =>
-    appState.agriturismi
-      .filter((a) => a.id !== defaultDepotId)
-      .slice(0, 4)
-      .map((a) => a.id)
-  );
-  const [prioritizePerishables, setPrioritizePerishables] = useState<boolean>(true);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [recalcSeed, setRecalcSeed] = useState<number>(0);
 
   const depot =
     appState.agriturismi.find((a) => a.id === depotId) ?? appState.agriturismi[0];
-
-  const candidateStops = useMemo(
-    () => appState.agriturismi.filter((a) => a.id !== depot.id),
-    [appState.agriturismi, depot.id]
-  );
-
-  const activeStops = useMemo(
-    () => candidateStops.filter((a) => selectedStopIds.includes(a.id)).slice(0, 5),
-    [candidateStops, selectedStopIds]
-  );
 
   const activeExchanges = useMemo(
     () => appState.exchanges.filter((e) => e.status !== 'consegnato'),
@@ -71,31 +55,8 @@ export const QuantumRoutingPage: React.FC = () => {
     [appState.surplusListings]
   );
 
-  const [solverResult, setSolverResult] = useState<QuboSolverOutput | null>(() => {
-    const initialStops = appState.agriturismi.filter((a) => a.id !== defaultDepotId).slice(0, 4);
-    if (initialStops.length < 2) return null;
-    return solveQuboSimulatedAnnealing({
-      depot: appState.agriturismi.find((a) => a.id === defaultDepotId) ?? appState.agriturismi[0],
-      stops: initialStops,
-      initialTemp: 220,
-      coolingRate: 0.985,
-      iterations: 2400,
-      penaltyWeight: 280,
-      prioritizePerishables: true,
-    });
-  });
-
-  const handleToggleStop = (stopId: string) => {
-    setSelectedStopIds((prev) => {
-      if (prev.includes(stopId)) {
-        return prev.length > 2 ? prev.filter((id) => id !== stopId) : prev;
-      }
-      if (prev.length >= 5) return prev;
-      return [...prev, stopId];
-    });
-  };
-
-  const handleLoadStopsFromExchanges = () => {
+  // Calcola automaticamente le tappe logiche dai prodotti e scambi tra cantine/agriturismi
+  const autoStops = useMemo(() => {
     const collectedIds = new Set<string>();
 
     activeExchanges.forEach((ex) => {
@@ -109,48 +70,52 @@ export const QuantumRoutingPage: React.FC = () => {
       if (item.agriturismoId !== depot.id) collectedIds.add(item.agriturismoId);
     });
 
-    let nextIds = Array.from(collectedIds).slice(0, 5);
-    if (nextIds.length < 2) {
-      candidateStops.forEach((c) => {
-        if (nextIds.length < 2 && !nextIds.includes(c.id)) {
-          nextIds.push(c.id);
-        }
-      });
+    const stopsFromNetwork = appState.agriturismi.filter((a) => collectedIds.has(a.id));
+    if (stopsFromNetwork.length >= 2) {
+      return stopsFromNetwork.slice(0, 5);
     }
 
-    setSelectedStopIds(nextIds);
-    const nextStops = candidateStops.filter((a) => nextIds.includes(a.id)).slice(0, 5);
-    if (nextStops.length >= 2) {
-      const result = solveQuboSimulatedAnnealing({
-        depot,
-        stops: nextStops,
-        initialTemp: 220,
-        coolingRate: 0.985,
-        iterations: 2400,
-        penaltyWeight: 280,
-        prioritizePerishables,
-      });
-      setSolverResult(result);
-      setSavedNotice(
-        `Caricate ${nextStops.length} tappe dagli scambi ed eccedenze attive e ricalcolato il giro.`
+    return appState.agriturismi.filter((a) => a.id !== depot.id).slice(0, 4);
+  }, [activeExchanges, activeSurplus, appState.agriturismi, depot.id]);
+
+  // Riepilogo carichi e scarichi per tappa (cantine e prodotti)
+  const cargoByFarmName = useMemo(() => {
+    const map = new Map<string, string[]>();
+    activeExchanges.forEach((ex) => {
+      const outList = map.get(ex.fromAgriturismo) ?? [];
+      outList.push(`Ritiro: ${ex.product} (${ex.quantity} ${ex.unit}) → ${ex.toAgriturismo}`);
+      map.set(ex.fromAgriturismo, outList);
+
+      const inList = map.get(ex.toAgriturismo) ?? [];
+      inList.push(`Consegna: ${ex.product} (${ex.quantity} ${ex.unit}) ← ${ex.fromAgriturismo}`);
+      map.set(ex.toAgriturismo, inList);
+    });
+    activeSurplus.forEach((item) => {
+      const list = map.get(item.agriturismoName) ?? [];
+      list.push(
+        `${item.listingType === 'urgenza' ? 'Fornitura urgente' : 'Ritiro eccedenza'}: ${item.productName} (${item.quantity} ${item.unit})`
       );
-    }
-  };
+      map.set(item.agriturismoName, list);
+    });
+    return map;
+  }, [activeExchanges, activeSurplus]);
 
-  const handleRunSolver = () => {
-    if (activeStops.length < 2) return;
-    setSavedNotice(null);
-    const result = solveQuboSimulatedAnnealing({
+  const solverResult: QuboSolverOutput | null = useMemo(() => {
+    if (!depot || autoStops.length < 2) return null;
+    return solveQuboSimulatedAnnealing({
       depot,
-      stops: activeStops,
+      stops: autoStops,
       initialTemp: 220,
       coolingRate: 0.985,
-      iterations: 2400,
+      iterations: 2400 + recalcSeed,
       penaltyWeight: 280,
-      prioritizePerishables,
+      prioritizePerishables: true,
     });
-    setSolverResult(result);
-  };
+  }, [autoStops, depot, recalcSeed]);
+
+  useEffect(() => {
+    setSavedNotice(null);
+  }, [depotId]);
 
   const handleSaveRoute = () => {
     if (!solverResult) return;
@@ -163,7 +128,7 @@ export const QuantumRoutingPage: React.FC = () => {
       iterations: 2400,
     });
     setSavedNotice(
-      `Giro salvato (${saved.id} · ${saved.totalDistanceKm} km totali) nel registro consegne L.A.R.`
+      `Giro logistico salvato (${saved.id} · ${saved.totalDistanceKm} km totali) nel registro consegne L.A.R.`
     );
   };
 
@@ -216,76 +181,58 @@ export const QuantumRoutingPage: React.FC = () => {
       <div className="flex flex-col justify-between gap-4 border-b border-[#e4dfd5] pb-5 lg:flex-row lg:items-end">
         <div>
           <p className="text-xs font-medium text-[#b85d3b]">
-            Modulo Staff &amp; Admin · Logistica Rete tra Agriturismi
+            Modulo Staff &amp; Admin · Logistica Rete tra Cantine &amp; Agriturismi
           </p>
           <h1 className="mt-1 font-serif text-3xl font-semibold text-[#1f261e]">
-            Pianificatore Giri &amp; Consegne L.A.R.
+            Percorsi Logistici Predefiniti L.A.R.
           </h1>
           <p className="mt-1 text-sm text-[#596157]">
-            Ottimizza il giro furgoni L.A.R. a partire dagli scambi di filiera e dalle eccedenze attive tra i soci in Emilia-Romagna.
+            Itinerari pre-calcolati in automatico in base ai prodotti in scambio tra cantine, caseifici ed eccedenze di rete, con priorità ai freschi.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <select
-            aria-label="Agriturismo di partenza"
+            aria-label="Cantina o agriturismo di partenza"
             value={depotId}
-            onChange={(e) => {
-              const nextDepot = e.target.value;
-              setDepotId(nextDepot);
-              setSelectedStopIds(
-                appState.agriturismi
-                  .filter((a) => a.id !== nextDepot)
-                  .slice(0, 4)
-                  .map((a) => a.id)
-              );
-            }}
+            onChange={(e) => setDepotId(e.target.value)}
             className="rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs font-medium text-[#1f261e]"
           >
             {appState.agriturismi.map((a) => (
               <option key={a.id} value={a.id}>
-                Partenza: {a.name} ({a.province})
+                Base partenza: {a.name} ({a.province})
               </option>
             ))}
           </select>
 
           <button
             type="button"
-            onClick={handleLoadStopsFromExchanges}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#2e5a27] bg-white px-3.5 py-2 text-xs font-medium text-[#2e5a27] hover:bg-[#eef3ec] whitespace-nowrap shrink-0"
-          >
-            <Package className="h-3.5 w-3.5" />
-            Carica tappe da scambi attivi
-          </button>
-
-          <button
-            type="button"
-            onClick={handleRunSolver}
+            onClick={() => setRecalcSeed((prev) => (prev === 0 ? 1 : 0))}
             className="inline-flex items-center gap-2 rounded-lg bg-[#2e5a27] px-4 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] whitespace-nowrap shrink-0"
           >
-            <Play className="h-3.5 w-3.5" />
-            Calcola Giro Migliore
+            <RefreshCw className="h-3.5 w-3.5" />
+            Aggiorna Percorso dai Carichi
           </button>
         </div>
       </div>
 
-      {/* Richieste & Scambi Attivi da Ritirare */}
+      {/* Panoramica Carichi da Cantine e Agriturismi */}
       <section className="rounded-2xl border border-[#e4dfd5] bg-white p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e4dfd5] pb-3">
           <div className="flex items-center gap-2">
             <Package className="h-4 w-4 text-[#b85d3b]" />
             <h2 className="font-serif text-base font-semibold text-[#1f261e]">
-              Richieste Filiera &amp; Eccedenze Attive ({activeExchanges.length + activeSurplus.length})
+              Carichi &amp; Spostamenti Prodotti Attivi ({activeExchanges.length + activeSurplus.length})
             </h2>
           </div>
           <span className="text-xs text-[#596157]">
-            Usa il pulsante in alto per importare automaticamente queste strutture nelle tappe del giro.
+            Le fermate sotto sono generate automaticamente senza selezione manuale
           </span>
         </div>
 
         {activeExchanges.length === 0 && activeSurplus.length === 0 ? (
           <p className="mt-3 text-xs text-[#596157]">
-            Nessuno scambio o eccedenza aperta in attesa di ritiro al momento.
+            Nessuno scambio o eccedenza aperta in attesa di ritiro: viene mostrato il giro standard tra le cantine e strutture principali.
           </p>
         ) : (
           <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -332,59 +279,46 @@ export const QuantumRoutingPage: React.FC = () => {
         )}
       </section>
 
-      {/* Selezione Tappe + Mappa Visiva Emilia-Romagna */}
+      {/* Percorso Predefinito (Cantine & Carichi) + Mappa Visiva */}
       <div className="grid gap-6 lg:grid-cols-12">
         <section className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-5">
           <div className="flex items-center gap-2 border-b border-[#e4dfd5] pb-3">
-            <MapPin className="h-4 w-4 text-[#2e5a27]" />
+            <Wine className="h-4 w-4 text-[#2e5a27]" />
             <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
-              1. Scegli gli Agriturismi da Visitare
+              Giro Logistico Predefinito dalle Cantine
             </h2>
           </div>
 
           <p className="text-xs text-[#596157]">
-            Seleziona da 2 a 5 strutture per il giro (partenza e rientro presso{' '}
-            <strong className="text-[#1f261e]">{depot.name}</strong>):
+            Ordine prestabilito da <strong className="text-[#1f261e]">{depot.name}</strong> in base ai lotti deperibili e alle consegne tra cantine e agriturismi:
           </p>
 
-          <div className="space-y-1.5">
-            {candidateStops.map((stop) => {
-              const checked = selectedStopIds.includes(stop.id);
+          <div className="space-y-2.5">
+            {solverResult?.orderedStops.map((stop, idx) => {
+              const cargoNotes = cargoByFarmName.get(stop.name) ?? [
+                `Raccolta periodica filiera L.A.R. (${stop.specialties[0] ?? 'prodotti locali'})`,
+              ];
               return (
-                <label
+                <div
                   key={stop.id}
-                  className={`flex cursor-pointer items-center justify-between rounded-lg border px-3 py-2.5 text-xs ${
-                    checked
-                      ? 'border-[#2e5a27] bg-[#eef3ec] text-[#1f261e]'
-                      : 'border-[#e4dfd5] bg-[#faf8f5] text-[#596157]'
-                  }`}
+                  className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3.5 text-xs space-y-1.5"
                 >
-                  <span>
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => handleToggleStop(stop.id)}
-                      className="mr-2 accent-[#2e5a27]"
-                    />
-                    <strong>{stop.name}</strong> ({stop.province})
-                  </span>
-                  <span className="text-[11px] text-[#596157]">{stop.municipality}</span>
-                </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#1f261e]">
+                      <span className="mr-1.5 font-mono text-[#b85d3b]">#{idx + 1}</span>
+                      {stop.name} ({stop.province})
+                    </span>
+                    <span className="text-[11px] text-[#596157]">{stop.municipality}</span>
+                  </div>
+                  <ul className="space-y-0.5 text-[11px] text-[#2e5a27]">
+                    {cargoNotes.slice(0, 2).map((line, i) => (
+                      <li key={i}>• {line}</li>
+                    ))}
+                  </ul>
+                </div>
               );
             })}
           </div>
-
-          <label className="flex items-start gap-2 rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3 text-xs text-[#1f261e]">
-            <input
-              type="checkbox"
-              checked={prioritizePerishables}
-              onChange={(e) => setPrioritizePerishables(e.target.checked)}
-              className="mt-0.5 accent-[#2e5a27]"
-            />
-            <span>
-              <strong>Dai priorità ai prodotti freschi / deperibili</strong> (anticipa latticini, frutta o ortaggi nella prima parte del giro)
-            </span>
-          </label>
         </section>
 
         <section className="space-y-4 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-7">
@@ -392,11 +326,11 @@ export const QuantumRoutingPage: React.FC = () => {
             <div className="flex items-center gap-2">
               <Route className="h-4 w-4 text-[#b85d3b]" />
               <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
-                2. Mappa Visiva Giro Emilia-Romagna
+                Mappa Giro Furgoni L.A.R.
               </h2>
             </div>
             <span className="text-xs text-[#596157] tabular-nums">
-              {activeStops.length} tappe selezionate
+              {autoStops.length} tappe attive
             </span>
           </div>
 
@@ -405,7 +339,7 @@ export const QuantumRoutingPage: React.FC = () => {
               viewBox="0 0 520 230"
               className="h-56 w-full"
               role="img"
-              aria-label="Mappa percorso tra agriturismi L.A.R. in Emilia-Romagna"
+              aria-label="Mappa percorso logistico tra cantine e agriturismi L.A.R."
             >
               <line
                 x1="36"
@@ -469,7 +403,7 @@ export const QuantumRoutingPage: React.FC = () => {
                 <strong className="text-[#b85d3b]">P</strong> = Partenza/Rientro ({depot.name})
               </span>
               <span>
-                <strong className="text-[#2e5a27]">1..{activeStops.length}</strong> = Ordine consigliato delle fermate
+                <strong className="text-[#2e5a27]">1..{autoStops.length}</strong> = Ordine logico delle fermate
               </span>
             </div>
           </div>
@@ -477,7 +411,7 @@ export const QuantumRoutingPage: React.FC = () => {
           {solverResult && (
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3.5">
-                <p className="text-xs text-[#596157]">Giro standard senza ordine</p>
+                <p className="text-xs text-[#596157]">Tratta standard non ordinata</p>
                 <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#596157]">
                   {solverResult.baselineDistanceKm} km
                 </p>
@@ -514,7 +448,7 @@ export const QuantumRoutingPage: React.FC = () => {
             <div className="flex items-center gap-2">
               <Route className="h-4 w-4 text-[#2e5a27]" />
               <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
-                3. Sequenza Consigliata delle Fermate
+                Sequenza Tratte di Ritiro &amp; Consegna
               </h2>
             </div>
             <button

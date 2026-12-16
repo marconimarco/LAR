@@ -20,6 +20,37 @@ export function loadAppState(): LarAppState {
       ...cachedNis2,
       ...INITIAL_APP_STATE.nis2Checklist.filter((seedItem) => !cachedNis2Ids.has(seedItem.id)),
     ];
+
+    const cachedIso = parsed.isoChecklist ?? INITIAL_APP_STATE.isoChecklist;
+    const cachedIsoIds = new Set(cachedIso.map((item) => item.id));
+    const mergedIso = [
+      ...cachedIso,
+      ...INITIAL_APP_STATE.isoChecklist.filter((seedItem) => !cachedIsoIds.has(seedItem.id)),
+    ];
+
+    const cachedGrants = parsed.grants ?? INITIAL_APP_STATE.grants;
+    const cachedGrantMap = new Map(cachedGrants.map((g) => [g.id, g]));
+    const mergedGrants = [
+      ...cachedGrants.map((g) => {
+        const seedMatch = INITIAL_APP_STATE.grants.find((s) => s.id === g.id);
+        return seedMatch ? { ...seedMatch, ...g, region: g.region ?? seedMatch.region, eligibleCities: g.eligibleCities ?? seedMatch.eligibleCities } : g;
+      }),
+      ...INITIAL_APP_STATE.grants.filter((seedItem) => !cachedGrantMap.has(seedItem.id)),
+    ];
+
+    const cachedGiftCards = (parsed.giftCards ?? INITIAL_APP_STATE.giftCards).map((gc) => {
+      const seedMatch = INITIAL_APP_STATE.giftCards.find((s) => s.id === gc.id);
+      return seedMatch
+        ? {
+            ...gc,
+            agriturismoId: gc.agriturismoId ?? seedMatch.agriturismoId,
+            agriturismoName: gc.agriturismoName ?? seedMatch.agriturismoName,
+            province: gc.province ?? seedMatch.province,
+            region: gc.region ?? seedMatch.region,
+          }
+        : gc;
+    });
+
     return {
       agriturismi: parsed.agriturismi ?? INITIAL_APP_STATE.agriturismi,
       bookings: parsed.bookings ?? INITIAL_APP_STATE.bookings,
@@ -29,7 +60,7 @@ export function loadAppState(): LarAppState {
       tableOrders: parsed.tableOrders ?? [],
       adoptions: parsed.adoptions ?? INITIAL_APP_STATE.adoptions,
       luggageTransfers: parsed.luggageTransfers ?? INITIAL_APP_STATE.luggageTransfers,
-      giftCards: parsed.giftCards ?? INITIAL_APP_STATE.giftCards,
+      giftCards: cachedGiftCards,
       fidelity: parsed.fidelity ?? INITIAL_APP_STATE.fidelity,
       bookedEventIds: parsed.bookedEventIds ?? [],
       reviews: parsed.reviews ?? INITIAL_APP_STATE.reviews,
@@ -38,7 +69,7 @@ export function loadAppState(): LarAppState {
       staffShifts: parsed.staffShifts ?? INITIAL_APP_STATE.staffShifts,
       academyCompletions: parsed.academyCompletions ?? [],
       prevalenceEntries: parsed.prevalenceEntries ?? INITIAL_APP_STATE.prevalenceEntries,
-      isoChecklist: parsed.isoChecklist ?? INITIAL_APP_STATE.isoChecklist,
+      isoChecklist: mergedIso,
       isoAudits: parsed.isoAudits ?? [],
       circularEntries: parsed.circularEntries ?? INITIAL_APP_STATE.circularEntries,
       energyReadings: parsed.energyReadings ?? INITIAL_APP_STATE.energyReadings,
@@ -57,12 +88,16 @@ export function loadAppState(): LarAppState {
       aiDecisionAudits: parsed.aiDecisionAudits ?? [],
       copilotDocs: parsed.copilotDocs ?? INITIAL_APP_STATE.copilotDocs,
       legalSections: parsed.legalSections ?? INITIAL_APP_STATE.legalSections,
-      grants: parsed.grants ?? INITIAL_APP_STATE.grants,
+      grants: mergedGrants,
       adoptableProjects: parsed.adoptableProjects ?? INITIAL_APP_STATE.adoptableProjects,
       farmEvents: parsed.farmEvents ?? INITIAL_APP_STATE.farmEvents,
+      customAcademyCourses: parsed.customAcademyCourses ?? [],
       legalLastCheckedAt: parsed.legalLastCheckedAt ?? INITIAL_APP_STATE.legalLastCheckedAt,
       nis2LastRuleCheckAt: parsed.nis2LastRuleCheckAt ?? INITIAL_APP_STATE.nis2LastRuleCheckAt,
       nis2RuleCheckSummary: parsed.nis2RuleCheckSummary ?? INITIAL_APP_STATE.nis2RuleCheckSummary,
+      isoLastRuleCheckAt: parsed.isoLastRuleCheckAt ?? INITIAL_APP_STATE.isoLastRuleCheckAt,
+      isoRuleCheckSummary: parsed.isoRuleCheckSummary ?? INITIAL_APP_STATE.isoRuleCheckSummary,
+      grantsLastRefreshedAt: parsed.grantsLastRefreshedAt ?? INITIAL_APP_STATE.grantsLastRefreshedAt,
     };
   } catch {
     return INITIAL_APP_STATE;

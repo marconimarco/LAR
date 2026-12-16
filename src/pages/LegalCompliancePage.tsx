@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
+import { ComplianceHubNav } from '../components/compliance/ComplianceHubNav';
 import { useLar } from '../context/LarContext';
 import { publicFetchJson } from '../services/apiClient';
 import type { LegalComplianceSection, LegalSectionCategory } from '../types/lar';
@@ -186,6 +187,8 @@ export const LegalCompliancePage: React.FC = () => {
 
   return (
     <div className="space-y-8">
+      <ComplianceHubNav />
+
       <div className="flex flex-col gap-4 border-b border-[#e4dfd5] pb-5 md:flex-row md:items-end md:justify-between">
         <div>
           <p className="text-xs font-medium text-[#b85d3b]">

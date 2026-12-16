@@ -27,7 +27,8 @@ export const ExperiencesCyclingPage: React.FC = () => {
     addFarmEvent,
   } = useLar();
 
-  const canPublishInitiatives = activeProfile.role !== 'guest';
+  const isStaff = activeProfile.role === 'staff';
+  const canPublishInitiatives = activeProfile.role === 'admin' || activeProfile.role === 'member';
   const isMemberLocked = activeProfile.role === 'member' && Boolean(activeProfile.structureId);
 
   const [activeTab, setActiveTab] = useState<'adozioni' | 'eventi' | 'cicloturismo'>('adozioni');
@@ -441,6 +442,7 @@ export const ExperiencesCyclingPage: React.FC = () => {
             </div>
           </section>
 
+          {!isStaff && (
           <div className="grid gap-8 lg:grid-cols-12">
             <form
               onSubmit={handleAdopt}
@@ -597,6 +599,7 @@ export const ExperiencesCyclingPage: React.FC = () => {
               })}
             </div>
           </div>
+          )}
         </div>
       )}
 

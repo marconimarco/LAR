@@ -116,7 +116,7 @@ const AppRoutes: React.FC = () => {
         <Route
           path="/registro-campagna"
           element={
-            <RequireRole allowed={['admin', 'member', 'staff']}>
+            <RequireRole allowed={['admin', 'member']}>
               <FieldCellarLogPage />
             </RequireRole>
           }
@@ -148,7 +148,7 @@ const AppRoutes: React.FC = () => {
         <Route
           path="/academy"
           element={
-            <RequireRole allowed={['admin', 'member', 'staff']}>
+            <RequireRole allowed={['admin', 'member']}>
               <AcademyPage />
             </RequireRole>
           }
@@ -200,7 +200,7 @@ const AppRoutes: React.FC = () => {
         <Route
           path="/meteo-arpae"
           element={
-            <RequireRole allowed={['admin', 'member', 'staff']}>
+            <RequireRole allowed={['admin', 'member']}>
               <MeteoArpaePage />
             </RequireRole>
           }

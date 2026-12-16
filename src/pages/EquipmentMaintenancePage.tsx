@@ -109,7 +109,9 @@ export const EquipmentMaintenancePage: React.FC = () => {
       meterReading,
       notes: maintNotes,
     });
-    setMaintFeedback(`Scadenza ${created.id} (${created.assetName}) registrata nel piano manutenzioni.`);
+    setMaintFeedback(
+      `Scadenza ${created.id} (${created.assetName}) registrata nel piano manutenzioni e aggiunta automaticamente al calendario di Campagna & Cantina (${created.dueDate}).`
+    );
     setAssetName('');
     setMaintNotes('');
   };
@@ -569,9 +571,14 @@ export const EquipmentMaintenancePage: React.FC = () => {
             )}
 
             <section className="space-y-3 rounded-2xl border border-[#e4dfd5] bg-white p-6">
-              <h3 className="font-serif text-base font-semibold text-[#1f261e]">
-                Scambi Attrezzature tra Agriturismi ({appState.equipmentBookings.length})
-              </h3>
+              <div className="border-b border-[#e4dfd5] pb-2.5">
+                <h3 className="font-serif text-base font-semibold text-[#1f261e]">
+                  Scambi Attrezzature tra Agriturismi ({appState.equipmentBookings.length})
+                </h3>
+                <p className="text-[11px] text-[#596157]">
+                  Chi mette a disposizione il mezzo (Dà) e chi lo riceve in utilizzo (Riceve).
+                </p>
+              </div>
               {appState.equipmentBookings.map((bk) => (
                 <div
                   key={bk.id}
@@ -580,18 +587,32 @@ export const EquipmentMaintenancePage: React.FC = () => {
                   <div className="flex items-center justify-between">
                     <span className="font-mono font-semibold text-[#b85d3b]">{bk.id}</span>
                     <span
-                      className={`rounded px-2 py-0.5 font-medium ${
-                        bk.status === 'restituita'
-                          ? 'bg-[#eef3ec] text-[#2e5a27]'
-                          : 'bg-[#fdf7ec] text-[#8d5f14]'
+                      className={`font-semibold ${
+                        bk.status === 'restituita' ? 'text-[#2e5a27]' : 'text-[#8d5f14]'
                       }`}
                     >
-                      {bk.status === 'prenotata' ? 'In uso / prenotata' : 'Restituita'}
+                      {bk.status === 'prenotata' ? 'In uso / prestito attivo' : 'Restituita'}
                     </span>
                   </div>
-                  <p className="font-medium text-[#1f261e]">{bk.equipmentName}</p>
-                  <p className="text-[#596157]">
-                    {bk.ownerAgriturismoName} → {bk.borrowerAgriturismoName} ({bk.startDate} / {bk.endDate})
+                  <p className="font-serif text-sm font-semibold text-[#1f261e]">
+                    {bk.equipmentName}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 rounded-lg border border-[#e4dfd5] bg-white p-2.5">
+                    <div>
+                      <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#2e5a27]">
+                        Chi Dà (Proprietario)
+                      </span>
+                      <strong className="text-[#1f261e]">{bk.ownerAgriturismoName}</strong>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#b85d3b]">
+                        Chi Riceve (Richiedente)
+                      </span>
+                      <strong className="text-[#1f261e]">{bk.borrowerAgriturismoName}</strong>
+                    </div>
+                  </div>
+                  <p className="font-mono text-[11px] text-[#596157]">
+                    Periodo: {bk.startDate} → {bk.endDate}
                   </p>
                   {bk.purpose && <p className="text-[#596157]">Uso: {bk.purpose}</p>}
                   {!isStaff && (

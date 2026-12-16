@@ -13,6 +13,7 @@ import {
   PlusCircle,
   Recycle,
   Route,
+  Search,
   Truck,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -81,6 +82,7 @@ export const NetworkExchangesPage: React.FC = () => {
     isOnline,
   } = useLar();
 
+  const isStaffReadOnly = activeProfile.role === 'staff';
   const isMemberLocked = activeProfile.role === 'member' && Boolean(activeProfile.structureId);
   const canPlanRoutes = activeProfile.role === 'admin' || activeProfile.role === 'staff';
 
@@ -146,6 +148,13 @@ export const NetworkExchangesPage: React.FC = () => {
 
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  // Filtri sola lettura per Staff L.A.R.
+  const [staffSearchQuery, setStaffSearchQuery] = useState('');
+  const [staffStructureFilter, setStaffStructureFilter] = useState<string>('ALL');
+  const [staffKindFilter, setStaffKindFilter] = useState<
+    'tutti' | 'eccedenza' | 'urgenza' | 'ordini' | 'cer'
+  >('tutti');
+
   const kpis = useMemo(() => {
     const activeExchanges = appState.exchanges.filter((e) => e.status !== 'consegnato').length;
     const openSurplus = appState.surplusListings.filter((s) => s.status === 'aperto').length;
@@ -175,9 +184,20 @@ export const NetworkExchangesPage: React.FC = () => {
       .sort((a, b) => a.daysLeft - b.daysLeft || a.distanceKm - b.distanceKm);
   }, [appState.agriturismi, appState.surplusListings, baseStructure]);
 
-  // Colonna Sinistra: Cosa offro io (Dare)
+  // Colonna Sinistra: Cosa offro io (Dare) vs Mie richieste urgenti (Cerco / Avere)
   const myDareSurplus = useMemo(
-    () => enrichedSurplus.filter((s) => s.agriturismoId === baseStructure.id),
+    () =>
+      enrichedSurplus.filter(
+        (s) => s.agriturismoId === baseStructure.id && s.listingType === 'eccedenza'
+      ),
+    [baseStructure.id, enrichedSurplus]
+  );
+
+  const myUrgentRequests = useMemo(
+    () =>
+      enrichedSurplus.filter(
+        (s) => s.agriturismoId === baseStructure.id && s.listingType === 'urgenza'
+      ),
     [baseStructure.id, enrichedSurplus]
   );
 
@@ -185,6 +205,136 @@ export const NetworkExchangesPage: React.FC = () => {
     () => appState.circularEntries.filter((c) => c.agriturismoId === baseStructure.id),
     [appState.circularEntries, baseStructure.id]
   );
+
+  // Tabelle cronologiche sola lettura per Staff L.A.R.
+  const staffChronologicalTables = useMemo(() => {
+    const q = staffSearchQuery.trim().toLowerCase();
+    const matchesFilter = (
+      farmName: string,
+      title: string,
+      kind: 'eccedenza' | 'urgenza' | 'ordini' | 'cer',
+      extra = ''
+    ) => {
+      if (staffKindFilter !== 'tutti' && staffKindFilter !== kind) return false;
+      if (staffStructureFilter !== 'ALL' && farmName !== staffStructureFilter) return false;
+      if (!q) return true;
+      return `${farmName} ${title} ${extra}`.toLowerCase().includes(q);
+    };
+
+    type StaffRow = {
+      id: string;
+      dateIso: string;
+      kindLabel: string;
+      agriturismo: string;
+      counterparty: string;
+      item: string;
+      qtyLabel: string;
+      statusLabel: string;
+    };
+
+    const dareRows: StaffRow[] = [];
+    const avereRows: StaffRow[] = [];
+
+    appState.surplusListings.forEach((s) => {
+      const dateIso = s.createdAt ?? `${s.expiryDate}T12:00:00Z`;
+      if (s.listingType === 'eccedenza') {
+        if (matchesFilter(s.agriturismoName, s.productName, 'eccedenza', `${s.category} ${s.notes}`)) {
+          dareRows.push({
+            id: s.id,
+            dateIso,
+            kindLabel: 'Eccedenza offerta',
+            agriturismo: `${s.agriturismoName} (${s.province})`,
+            counterparty: s.claimedByStructure ? `Prenotato da ${s.claimedByStructure}` : 'Disponibile in rete',
+            item: `${s.productName} (${s.category})`,
+            qtyLabel: `${s.quantity} ${s.unit}`,
+            statusLabel: s.status === 'aperto' ? 'Aperto' : s.status === 'prenotato' ? 'Prenotato' : 'Completato',
+          });
+        }
+        if (s.claimedByStructure && matchesFilter(s.claimedByStructure, s.productName, 'eccedenza', s.agriturismoName)) {
+          avereRows.push({
+            id: `${s.id}-claim`,
+            dateIso,
+            kindLabel: 'Ritiro eccedenza',
+            agriturismo: s.claimedByStructure,
+            counterparty: `Da ${s.agriturismoName}`,
+            item: s.productName,
+            qtyLabel: `${s.quantity} ${s.unit}`,
+            statusLabel: s.status === 'completato' ? 'Ritirato' : 'Prenotato',
+          });
+        }
+      } else {
+        if (matchesFilter(s.agriturismoName, s.productName, 'urgenza', `${s.category} ${s.notes}`)) {
+          avereRows.push({
+            id: s.id,
+            dateIso,
+            kindLabel: 'Cerco / Urgenza',
+            agriturismo: `${s.agriturismoName} (${s.province})`,
+            counterparty: s.claimedByStructure ? `Fornito da ${s.claimedByStructure}` : 'In cerca di fornitore',
+            item: `${s.productName} (${s.category})`,
+            qtyLabel: `${s.quantity} ${s.unit}`,
+            statusLabel: s.status === 'aperto' ? 'Richiesta aperta' : s.status === 'prenotato' ? 'In consegna' : 'Evasa',
+          });
+        }
+      }
+    });
+
+    appState.circularEntries.forEach((c) => {
+      if (matchesFilter(c.agriturismoName, c.materialLabel, 'cer', `${c.cerCode} ${c.partnerName}`)) {
+        dareRows.push({
+          id: c.id,
+          dateIso: c.recordedAt,
+          kindLabel: `CER ${c.cerCode}`,
+          agriturismo: c.agriturismoName,
+          counterparty: c.partnerName,
+          item: c.materialLabel,
+          qtyLabel: `${c.quantityKg} kg`,
+          statusLabel: c.status === 'conferito' ? 'Conferito' : c.status === 'prenotato_socio' ? 'Prenotato' : 'Disponibile',
+        });
+      }
+    });
+
+    appState.exchanges.forEach((ex) => {
+      if (matchesFilter(ex.fromAgriturismo, ex.product, 'ordini', ex.toAgriturismo)) {
+        dareRows.push({
+          id: `${ex.id}-out`,
+          dateIso: ex.requestedAt,
+          kindLabel: 'Ordine filiera (uscita)',
+          agriturismo: ex.fromAgriturismo,
+          counterparty: `→ ${ex.toAgriturismo}`,
+          item: ex.product,
+          qtyLabel: `${ex.quantity} ${ex.unit}`,
+          statusLabel: ex.status === 'consegnato' ? 'Consegnato' : ex.status === 'in_transito' ? 'In transito' : 'Richiesto',
+        });
+      }
+      if (matchesFilter(ex.toAgriturismo, ex.product, 'ordini', ex.fromAgriturismo)) {
+        avereRows.push({
+          id: `${ex.id}-in`,
+          dateIso: ex.requestedAt,
+          kindLabel: 'Ordine filiera (entrata)',
+          agriturismo: ex.toAgriturismo,
+          counterparty: `← ${ex.fromAgriturismo}`,
+          item: ex.product,
+          qtyLabel: `${ex.quantity} ${ex.unit}`,
+          statusLabel: ex.status === 'consegnato' ? 'Ricevuto' : ex.status === 'in_transito' ? 'In arrivo' : 'Richiesto',
+        });
+      }
+    });
+
+    const sortNewest = (a: StaffRow, b: StaffRow) =>
+      new Date(b.dateIso).getTime() - new Date(a.dateIso).getTime();
+
+    return {
+      dareRows: dareRows.sort(sortNewest),
+      avereRows: avereRows.sort(sortNewest),
+    };
+  }, [
+    appState.circularEntries,
+    appState.exchanges,
+    appState.surplusListings,
+    staffKindFilter,
+    staffSearchQuery,
+    staffStructureFilter,
+  ]);
 
   // Colonna Destra: Cosa offrono gli altri / richieste aperte (Avere)
   const othersAvereSurplus = useMemo(() => {
@@ -220,7 +370,7 @@ export const NetworkExchangesPage: React.FC = () => {
 
   const handlePublishSurplus = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!productName.trim()) return;
+    if (!productName.trim() || isStaffReadOnly) return;
     const created = addSurplusListing({
       listingType,
       agriturismoId: baseStructure.id,
@@ -232,7 +382,11 @@ export const NetworkExchangesPage: React.FC = () => {
       pickupWindow,
       notes: surplusNotes.trim(),
     });
-    setFeedback(`Offerta ${created.id} (${created.productName}) pubblicata nella colonna Dare.`);
+    setFeedback(
+      created.listingType === 'urgenza'
+        ? `Richiesta urgente ${created.id} (${created.productName}) pubblicata nella bacheca Cerco / Avere della rete.`
+        : `Offerta ${created.id} (${created.productName}) pubblicata nella colonna Dare.`
+    );
     setProductName('');
     setSurplusNotes('');
   };
@@ -329,7 +483,7 @@ export const NetworkExchangesPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {!isMemberLocked && (
+          {!isMemberLocked && !isStaffReadOnly && (
             <select
               aria-label="Struttura attiva bacheca Dare Avere"
               value={baseStructure.id}
@@ -415,16 +569,177 @@ export const NetworkExchangesPage: React.FC = () => {
         </div>
       )}
 
-      {/* Bacheca Principale Dare / Avere a 2 Colonne */}
+      {/* Vista Staff L.A.R. in Sola Lettura (2 Tabelle Cronologiche Dare / Avere) vs Vista Operativa Soci */}
+      {isStaffReadOnly ? (
+        <div className="space-y-6">
+          <div className="flex flex-col gap-3 rounded-2xl border border-[#e4dfd5] bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-1 items-center gap-2 rounded-xl border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2">
+              <Search className="h-4 w-4 text-[#596157]" />
+              <input
+                type="text"
+                value={staffSearchQuery}
+                onChange={(e) => setStaffSearchQuery(e.target.value)}
+                placeholder="Cerca prodotto, codice CER o agriturismo..."
+                className="w-full bg-transparent text-xs text-[#1f261e] focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Filtra per agriturismo"
+                value={staffStructureFilter}
+                onChange={(e) => setStaffStructureFilter(e.target.value)}
+                className="rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-xs text-[#1f261e]"
+              >
+                <option value="ALL">Tutti gli agriturismi</option>
+                {appState.agriturismi.map((a) => (
+                  <option key={a.id} value={a.name}>
+                    {a.name} ({a.province})
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filtra tipologia movimento"
+                value={staffKindFilter}
+                onChange={(e) =>
+                  setStaffKindFilter(
+                    e.target.value as 'tutti' | 'eccedenza' | 'urgenza' | 'ordini' | 'cer'
+                  )
+                }
+                className="rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-2 text-xs text-[#1f261e]"
+              >
+                <option value="tutti">Tutte le tipologie</option>
+                <option value="eccedenza">Solo Eccedenze offerte</option>
+                <option value="urgenza">Solo Richieste urgenti</option>
+                <option value="ordini">Solo Ordini filiera</option>
+                <option value="cer">Solo Sottoprodotti CER</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Tabella 1: DARE */}
+          <section className="rounded-2xl border border-[#e4dfd5] bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e4dfd5] px-6 py-4">
+              <div>
+                <p className="text-xs font-semibold text-[#2e5a27]">SOLA LETTURA · ORDINE CRONOLOGICO</p>
+                <h2 className="font-serif text-xl font-semibold text-[#1f261e]">
+                  Tabella DARE · Cosa Offrono gli Agriturismi ({staffChronologicalTables.dareRows.length})
+                </h2>
+              </div>
+              <span className="text-xs text-[#596157]">Dal più recente al meno recente</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-[#e4dfd5] bg-[#faf8f5] text-[#596157]">
+                  <tr>
+                    <th className="px-5 py-3 font-medium">Data</th>
+                    <th className="px-5 py-3 font-medium">Tipologia</th>
+                    <th className="px-5 py-3 font-medium">Chi Dà (Agriturismo)</th>
+                    <th className="px-5 py-3 font-medium">Prodotto / Materiale</th>
+                    <th className="px-5 py-3 font-medium">Quantità</th>
+                    <th className="px-5 py-3 font-medium">Destinatario / Stato</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#e4dfd5]">
+                  {staffChronologicalTables.dareRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-5 py-6 text-center text-[#596157]">
+                        Nessuna voce DARE trovata con i filtri selezionati.
+                      </td>
+                    </tr>
+                  ) : (
+                    staffChronologicalTables.dareRows.map((row) => (
+                      <tr key={row.id} className="hover:bg-[#faf8f5]">
+                        <td className="px-5 py-3 font-mono tabular-nums text-[#596157] whitespace-nowrap">
+                          {new Date(row.dateIso).toLocaleDateString('it-IT')}
+                        </td>
+                        <td className="px-5 py-3 font-medium text-[#2e5a27] whitespace-nowrap">
+                          {row.kindLabel}
+                        </td>
+                        <td className="px-5 py-3 font-medium text-[#1f261e]">{row.agriturismo}</td>
+                        <td className="px-5 py-3 text-[#1f261e]">{row.item}</td>
+                        <td className="px-5 py-3 font-mono font-semibold tabular-nums text-[#1f261e] whitespace-nowrap">
+                          {row.qtyLabel}
+                        </td>
+                        <td className="px-5 py-3 text-[#596157]">
+                          <span className="font-medium text-[#1f261e]">{row.counterparty}</span> ·{' '}
+                          <span>{row.statusLabel}</span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* Tabella 2: AVERE / RICHIESTE */}
+          <section className="rounded-2xl border border-[#e4dfd5] bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e4dfd5] px-6 py-4">
+              <div>
+                <p className="text-xs font-semibold text-[#b85d3b]">SOLA LETTURA · ORDINE CRONOLOGICO</p>
+                <h2 className="font-serif text-xl font-semibold text-[#1f261e]">
+                  Tabella AVERE · Richieste &amp; Forniture Ricevute ({staffChronologicalTables.avereRows.length})
+                </h2>
+              </div>
+              <span className="text-xs text-[#596157]">Dal più recente al meno recente</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-[#e4dfd5] bg-[#faf8f5] text-[#596157]">
+                  <tr>
+                    <th className="px-5 py-3 font-medium">Data</th>
+                    <th className="px-5 py-3 font-medium">Tipologia</th>
+                    <th className="px-5 py-3 font-medium">Chi Riceve / Cerca</th>
+                    <th className="px-5 py-3 font-medium">Prodotto Richiesto / Ricevuto</th>
+                    <th className="px-5 py-3 font-medium">Quantità</th>
+                    <th className="px-5 py-3 font-medium">Provenienza / Stato</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#e4dfd5]">
+                  {staffChronologicalTables.avereRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-5 py-6 text-center text-[#596157]">
+                        Nessuna voce AVERE trovata con i filtri selezionati.
+                      </td>
+                    </tr>
+                  ) : (
+                    staffChronologicalTables.avereRows.map((row) => (
+                      <tr key={row.id} className="hover:bg-[#faf8f5]">
+                        <td className="px-5 py-3 font-mono tabular-nums text-[#596157] whitespace-nowrap">
+                          {new Date(row.dateIso).toLocaleDateString('it-IT')}
+                        </td>
+                        <td className="px-5 py-3 font-medium text-[#b85d3b] whitespace-nowrap">
+                          {row.kindLabel}
+                        </td>
+                        <td className="px-5 py-3 font-medium text-[#1f261e]">{row.agriturismo}</td>
+                        <td className="px-5 py-3 text-[#1f261e]">{row.item}</td>
+                        <td className="px-5 py-3 font-mono font-semibold tabular-nums text-[#1f261e] whitespace-nowrap">
+                          {row.qtyLabel}
+                        </td>
+                        <td className="px-5 py-3 text-[#596157]">
+                          <span className="font-medium text-[#1f261e]">{row.counterparty}</span> ·{' '}
+                          <span>{row.statusLabel}</span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      ) : (
       <div className="grid gap-8 lg:grid-cols-12">
-        {/* COLONNA SINISTRA: DARE (Cosa Offro Io) */}
+        {/* COLONNA SINISTRA: DARE (Cosa Offro Io) & Pubblicazione Richieste Urgenti */}
         <section className="space-y-5 rounded-2xl border border-[#e4dfd5] bg-white p-6 lg:col-span-5">
           <div className="border-b border-[#e4dfd5] pb-3">
             <p className="text-xs font-semibold text-[#2e5a27]">
-              DARE · {baseStructure.name} ({baseStructure.province})
+              DARE &amp; PUBBLICAZIONE · {baseStructure.name} ({baseStructure.province})
             </p>
             <h2 className="mt-0.5 font-serif text-xl font-semibold text-[#1f261e]">
-              Cosa Offro alla Rete
+              Pubblica Offerta (Dare) o Urgenza (Avere)
             </h2>
           </div>
 
@@ -473,9 +788,14 @@ export const NetworkExchangesPage: React.FC = () => {
                       : 'border-[#e4dfd5] bg-[#faf8f5] text-[#596157]'
                   }`}
                 >
-                  Cerco / Urgenza
+                  Cerco / Urgenza (Avere)
                 </button>
               </div>
+              <p className="text-[11px] leading-relaxed text-[#596157]">
+                {listingType === 'eccedenza'
+                  ? 'Offro Eccedenza pubblica la merce nella tua colonna Dare affinché gli altri soci possano prenotarla.'
+                  : 'Cerco / Urgenza pubblica la richiesta nella bacheca Avere della rete così un socio vicino può fornirtela.'}
+              </p>
 
               <input
                 type="text"
@@ -545,10 +865,16 @@ export const NetworkExchangesPage: React.FC = () => {
 
               <button
                 type="submit"
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#2e5a27] px-4 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c]"
+                className={`inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-xs font-medium text-[#faf8f5] ${
+                  listingType === 'urgenza'
+                    ? 'bg-[#b85d3b] hover:bg-[#94482c]'
+                    : 'bg-[#2e5a27] hover:bg-[#22441c]'
+                }`}
               >
                 <PlusCircle className="h-3.5 w-3.5" />
-                Pubblica nella colonna Dare
+                {listingType === 'urgenza'
+                  ? 'Pubblica Richiesta Urgente (Cerco / Avere)'
+                  : 'Pubblica Offerta (Colonna Dare)'}
               </button>
             </form>
           ) : (
@@ -638,10 +964,10 @@ export const NetworkExchangesPage: React.FC = () => {
             </form>
           )}
 
-          {/* Offerte già pubblicate dalla struttura attiva */}
+          {/* Offerte già pubblicate dalla struttura attiva (Dare) */}
           <div className="space-y-2.5 border-t border-[#e4dfd5] pt-4">
-            <h3 className="text-xs font-semibold text-[#596157]">
-              Le tue offerte e registrazioni attive ({myDareSurplus.length + myDareCer.length})
+            <h3 className="text-xs font-semibold text-[#2e5a27]">
+              Le tue offerte attive · Colonna DARE ({myDareSurplus.length + myDareCer.length})
             </h3>
             {myDareSurplus.length === 0 && myDareCer.length === 0 ? (
               <p className="text-xs text-[#596157]">
@@ -661,8 +987,7 @@ export const NetworkExchangesPage: React.FC = () => {
                       </span>
                     </div>
                     <p className="mt-0.5 text-[11px] text-[#596157]">
-                      {item.listingType === 'urgenza' ? 'Urgenza' : 'Eccedenza'} · Scad.{' '}
-                      {item.expiryDate} ·{' '}
+                      Eccedenza offerta · Scad. {item.expiryDate} ·{' '}
                       {item.status === 'aperto'
                         ? 'In bacheca'
                         : item.status === 'prenotato'
@@ -716,6 +1041,48 @@ export const NetworkExchangesPage: React.FC = () => {
               </div>
             )}
           </div>
+
+          {/* Richieste urgenti pubblicate dalla struttura attiva (Cerco / Avere) */}
+          {myUrgentRequests.length > 0 && (
+            <div className="space-y-2.5 border-t border-[#e4dfd5] pt-4">
+              <h3 className="text-xs font-semibold text-[#b85d3b]">
+                Le tue richieste urgenti · Cerco / AVERE ({myUrgentRequests.length})
+              </h3>
+              <div className="space-y-2">
+                {myUrgentRequests.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-xl border border-[#b85d3b]/30 bg-[#f9efe9]/50 p-3 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <strong className="text-[#1f261e]">{item.productName}</strong>
+                      <span className="font-mono font-semibold tabular-nums text-[#b85d3b]">
+                        {item.quantity} {item.unit}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-[#596157]">
+                      Urgenza richiesta · Entro {item.expiryDate} ·{' '}
+                      {item.status === 'aperto'
+                        ? 'In attesa fornitore di rete'
+                        : item.status === 'prenotato'
+                          ? `In arrivo da ${item.claimedByStructure}`
+                          : 'Ricevuta'}
+                    </p>
+                    {item.status === 'prenotato' && (
+                      <button
+                        type="button"
+                        onClick={() => updateSurplusStatus(item.id, 'completato')}
+                        className="mt-2 inline-flex items-center gap-1 rounded-md border border-[#b85d3b] bg-white px-2.5 py-1 text-[11px] font-medium text-[#b85d3b]"
+                      >
+                        <PackageCheck className="h-3 w-3" />
+                        Conferma ricezione
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* COLONNA DESTRA: AVERE (Cosa Offrono gli Altri / Richieste in Rete) */}
@@ -937,6 +1304,7 @@ export const NetworkExchangesPage: React.FC = () => {
           </div>
         </section>
       </div>
+      )}
 
       {/* Sezione Inferiore a Tab: Movimenti & Ordini Rete | Registro CER & Bilancio ISO 21401 */}
       <section className="rounded-2xl border border-[#e4dfd5] bg-white p-6 space-y-6">
@@ -988,111 +1356,113 @@ export const NetworkExchangesPage: React.FC = () => {
 
         {bottomTab === 'ordini' ? (
           <div className="grid gap-6 lg:grid-cols-12">
-            <form
-              onSubmit={handleCreateExchange}
-              className="space-y-3 rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-5 lg:col-span-4"
-            >
-              <div className="flex items-center gap-2 border-b border-[#e4dfd5] pb-2.5">
-                <Truck className="h-4 w-4 text-[#2e5a27]" />
-                <h3 className="font-serif text-base font-semibold text-[#1f261e]">
-                  Nuovo ordine interno filiera
-                </h3>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[#1f261e]">
-                  Azienda fornitrice
-                </label>
-                <select
-                  value={fromAgriturismo}
-                  onChange={(e) => setFromAgriturismo(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs"
-                >
-                  {appState.agriturismi.map((a) => (
-                    <option key={a.id} value={a.name}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[#1f261e]">
-                  Struttura destinataria
-                </label>
-                <select
-                  value={toAgriturismo}
-                  onChange={(e) => setToAgriturismo(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs"
-                >
-                  {appState.agriturismi.map((a) => (
-                    <option key={a.id} value={a.name}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[#1f261e]">Prodotto</label>
-                <input
-                  required
-                  type="text"
-                  value={exchangeProduct}
-                  onChange={(e) => setExchangeProduct(e.target.value)}
-                  placeholder="Es. Miele di tiglio bio o Albana Secco"
-                  className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs"
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <label className="block text-xs font-medium text-[#1f261e]">Qtà</label>
-                  <input
-                    required
-                    type="number"
-                    min={1}
-                    value={exchangeQty}
-                    onChange={(e) => setExchangeQty(Number(e.target.value))}
-                    className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-white px-2.5 py-2 font-mono text-xs tabular-nums"
-                  />
+            {!isStaffReadOnly && (
+              <form
+                onSubmit={handleCreateExchange}
+                className="space-y-3 rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-5 lg:col-span-4"
+              >
+                <div className="flex items-center gap-2 border-b border-[#e4dfd5] pb-2.5">
+                  <Truck className="h-4 w-4 text-[#2e5a27]" />
+                  <h3 className="font-serif text-base font-semibold text-[#1f261e]">
+                    Nuovo ordine interno filiera
+                  </h3>
                 </div>
+
                 <div>
-                  <label className="block text-xs font-medium text-[#1f261e]">Unità</label>
+                  <label className="block text-xs font-medium text-[#1f261e]">
+                    Azienda fornitrice
+                  </label>
                   <select
-                    value={exchangeUnit}
-                    onChange={(e) => setExchangeUnit(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-white px-2 py-2 text-xs"
+                    value={fromAgriturismo}
+                    onChange={(e) => setFromAgriturismo(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs"
                   >
-                    <option value="kg">kg</option>
-                    <option value="bottiglie">bottiglie</option>
-                    <option value="litri">litri</option>
-                    <option value="cassette">cassette</option>
+                    {appState.agriturismi.map((a) => (
+                      <option key={a.id} value={a.name}>
+                        {a.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
+
                 <div>
-                  <label className="block text-xs font-medium text-[#1f261e]">Valore (€)</label>
+                  <label className="block text-xs font-medium text-[#1f261e]">
+                    Struttura destinataria
+                  </label>
+                  <select
+                    value={toAgriturismo}
+                    onChange={(e) => setToAgriturismo(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs"
+                  >
+                    {appState.agriturismi.map((a) => (
+                      <option key={a.id} value={a.name}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[#1f261e]">Prodotto</label>
                   <input
                     required
-                    type="number"
-                    min={1}
-                    value={estimatedValueEur}
-                    onChange={(e) => setEstimatedValueEur(Number(e.target.value))}
-                    className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-white px-2.5 py-2 font-mono text-xs tabular-nums"
+                    type="text"
+                    value={exchangeProduct}
+                    onChange={(e) => setExchangeProduct(e.target.value)}
+                    placeholder="Es. Miele di tiglio bio o Albana Secco"
+                    className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs"
                   />
                 </div>
-              </div>
 
-              <button
-                type="submit"
-                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#2e5a27] px-4 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c]"
-              >
-                <Plus className="h-4 w-4" />
-                {isOnline ? 'Invia richiesta scambio' : 'Accoda scambio offline'}
-              </button>
-            </form>
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-xs font-medium text-[#1f261e]">Qtà</label>
+                    <input
+                      required
+                      type="number"
+                      min={1}
+                      value={exchangeQty}
+                      onChange={(e) => setExchangeQty(Number(e.target.value))}
+                      className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-white px-2.5 py-2 font-mono text-xs tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#1f261e]">Unità</label>
+                    <select
+                      value={exchangeUnit}
+                      onChange={(e) => setExchangeUnit(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-white px-2 py-2 text-xs"
+                    >
+                      <option value="kg">kg</option>
+                      <option value="bottiglie">bottiglie</option>
+                      <option value="litri">litri</option>
+                      <option value="cassette">cassette</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#1f261e]">Valore (€)</label>
+                    <input
+                      required
+                      type="number"
+                      min={1}
+                      value={estimatedValueEur}
+                      onChange={(e) => setEstimatedValueEur(Number(e.target.value))}
+                      className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-white px-2.5 py-2 font-mono text-xs tabular-nums"
+                    />
+                  </div>
+                </div>
 
-            <div className="overflow-x-auto lg:col-span-8">
+                <button
+                  type="submit"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#2e5a27] px-4 py-2 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c]"
+                >
+                  <Plus className="h-4 w-4" />
+                  {isOnline ? 'Invia richiesta scambio' : 'Accoda scambio offline'}
+                </button>
+              </form>
+            )}
+
+            <div className={`overflow-x-auto ${isStaffReadOnly ? 'lg:col-span-12' : 'lg:col-span-8'}`}>
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-[#e4dfd5] bg-[#faf8f5] text-xs text-[#596157]">
                   <tr>
@@ -1101,7 +1471,9 @@ export const NetworkExchangesPage: React.FC = () => {
                     <th className="px-4 py-3 font-medium">Fornitura</th>
                     <th className="px-4 py-3 text-right font-medium">Valore</th>
                     <th className="px-4 py-3 font-medium">Stato</th>
-                    <th className="px-4 py-3 text-right font-medium">Azione</th>
+                    {!isStaffReadOnly && (
+                      <th className="px-4 py-3 text-right font-medium">Azione</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#e4dfd5]">
@@ -1139,30 +1511,32 @@ export const NetworkExchangesPage: React.FC = () => {
                               : 'Richiesto'}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-right">
-                        {ex.status === 'richiesto' && (
-                          <button
-                            type="button"
-                            onClick={() => advanceExchangeStatus(ex.id, 'in_transito')}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[#2e5a27] px-3 py-1.5 text-xs font-medium text-[#faf8f5] whitespace-nowrap"
-                          >
-                            Spedisci
-                            <ArrowRight className="h-3 w-3" />
-                          </button>
-                        )}
-                        {ex.status === 'in_transito' && (
-                          <button
-                            type="button"
-                            onClick={() => advanceExchangeStatus(ex.id, 'consegnato')}
-                            className="inline-flex items-center gap-1 rounded-lg border border-[#e4dfd5] bg-white px-3 py-1.5 text-xs font-medium text-[#1f261e] whitespace-nowrap"
-                          >
-                            Conferma ricezione
-                          </button>
-                        )}
-                        {ex.status === 'consegnato' && (
-                          <span className="text-xs text-[#596157]">Completato</span>
-                        )}
-                      </td>
+                      {!isStaffReadOnly && (
+                        <td className="px-4 py-3 text-right">
+                          {ex.status === 'richiesto' && (
+                            <button
+                              type="button"
+                              onClick={() => advanceExchangeStatus(ex.id, 'in_transito')}
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#2e5a27] px-3 py-1.5 text-xs font-medium text-[#faf8f5] whitespace-nowrap"
+                            >
+                              Spedisci
+                              <ArrowRight className="h-3 w-3" />
+                            </button>
+                          )}
+                          {ex.status === 'in_transito' && (
+                            <button
+                              type="button"
+                              onClick={() => advanceExchangeStatus(ex.id, 'consegnato')}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#e4dfd5] bg-white px-3 py-1.5 text-xs font-medium text-[#1f261e] whitespace-nowrap"
+                            >
+                              Conferma ricezione
+                            </button>
+                          )}
+                          {ex.status === 'consegnato' && (
+                            <span className="text-xs text-[#596157]">Completato</span>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -1205,7 +1579,7 @@ export const NetworkExchangesPage: React.FC = () => {
                     </p>
                   </div>
 
-                  {entry.status === 'disponibile' && (
+                  {!isStaffReadOnly && entry.status === 'disponibile' && (
                     <button
                       type="button"
                       onClick={() =>
@@ -1220,7 +1594,7 @@ export const NetworkExchangesPage: React.FC = () => {
                       Prenota ritiro ({baseStructure.province})
                     </button>
                   )}
-                  {entry.status === 'prenotato_socio' && (
+                  {!isStaffReadOnly && entry.status === 'prenotato_socio' && (
                     <button
                       type="button"
                       onClick={() => updateCircularEntryStatus(entry.id, 'conferito')}
@@ -1229,8 +1603,14 @@ export const NetworkExchangesPage: React.FC = () => {
                       Conferma conferimento
                     </button>
                   )}
-                  {entry.status === 'conferito' && (
-                    <span className="text-xs font-semibold text-[#2e5a27]">Valorizzato</span>
+                  {(isStaffReadOnly || entry.status === 'conferito') && (
+                    <span className="text-xs font-semibold text-[#2e5a27]">
+                      {entry.status === 'conferito'
+                        ? 'Valorizzato'
+                        : entry.status === 'prenotato_socio'
+                          ? 'Prenotato'
+                          : 'Disponibile'}
+                    </span>
                   )}
                 </div>
               </article>

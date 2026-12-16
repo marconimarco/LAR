@@ -1,10 +1,11 @@
 import React from 'react';
-import { Calendar, Compass, HeartHandshake, Hourglass, KeyRound, Luggage, ShoppingBag } from 'lucide-react';
+import { Calendar, Compass, Gift, HeartHandshake, Hourglass, KeyRound, Luggage, ShoppingBag } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useLar } from '../context/LarContext';
 
 export const GuestBookingsPage: React.FC = () => {
   const { appState, pendingSyncItems } = useLar();
+  const readyGiftCards = appState.giftCards.filter((gc) => gc.remainingEur > 0);
 
   return (
     <div className="space-y-8">
@@ -205,6 +206,43 @@ export const GuestBookingsPage: React.FC = () => {
               </div>
             </div>
           ))}
+        </section>
+      )}
+      {readyGiftCards.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="flex items-center gap-2 font-serif text-xl font-semibold text-[#1f261e]">
+            <Gift className="h-5 w-5 text-[#2e5a27]" />
+            Gift Card L.A.R. Pronte nel Tuo Account ({readyGiftCards.length})
+          </h2>
+          <div className="grid gap-3 md:grid-cols-2">
+            {readyGiftCards.map((gc) => (
+              <div
+                key={gc.id}
+                className="flex flex-col justify-between gap-3 rounded-xl border border-[#2e5a27]/30 bg-white p-4 sm:flex-row sm:items-center"
+              >
+                <div>
+                  <p className="font-mono text-xs font-semibold text-[#b85d3b]">
+                    {gc.code} · {gc.agriturismoName ?? gc.senderName}
+                  </p>
+                  <p className="mt-0.5 text-sm font-medium text-[#1f261e]">
+                    Intestata a: {gc.recipientName}
+                  </p>
+                  <p className="text-xs text-[#596157]">{gc.message}</p>
+                </div>
+                <div className="flex flex-col items-start gap-2 sm:items-end">
+                  <span className="font-mono text-base font-semibold tabular-nums text-[#2e5a27]">
+                    € {gc.remainingEur}
+                  </span>
+                  <Link
+                    to={`/fidelity-gift?code=${encodeURIComponent(gc.code)}`}
+                    className="rounded-lg bg-[#2e5a27] px-3 py-1.5 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] whitespace-nowrap"
+                  >
+                    Riscatta nel saldo
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
         </section>
       )}
     </div>

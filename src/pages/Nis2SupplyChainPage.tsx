@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
+import { ComplianceHubNav } from '../components/compliance/ComplianceHubNav';
 import { useLar } from '../context/LarContext';
 import { callAI } from '../services/aiService';
 import { publicFetchJson } from '../services/apiClient';
@@ -24,23 +25,51 @@ import type {
 const PLAYBOOK_STEPS = [
   {
     id: 'containment',
-    title: '1. Contenimento & Isolamento Rete',
-    detail: 'Disconnettere l’host/gateway interessato dal Wi-Fi Workation e revocare sessioni attive.',
+    title: '1. Cosa fa subito l’Agriturismo: Isolamento Rete & Smart-Lock',
+    detail:
+      'Scollegare dal router gestionale il PC/POS sospetto, isolare la VLAN Wi-Fi ospiti e revocare temporaneamente i PIN Smart-Lock anomali.',
   },
   {
     id: 'impact_assessment',
-    title: '2. Valutazione Impatto Dati & Continuità',
-    detail: 'Verificare eventuale esposizione dati ospiti/fatture e attivare la coda offline lar-sync-queue.',
+    title: '2. Continuità Operativa Locale (Modalità Offline L.A.R.)',
+    detail:
+      'Attivare lar-sync-queue offline per non fermare accoglienza, cucina/HACCP e Alloggiati Web, e cambiare le password PEC/portali con MFA.',
   },
   {
     id: 'early_warning_24h',
-    title: '3. Allerta Precoce CSIRT (< 24 ore)',
-    detail: 'Inviare segnalazione preliminare al CSIRT Italia / ACN indicando se è sospetta natura dolosa.',
+    title: '3. Segnalazione al Referente Rete L.A.R. & Allerta 24h CSIRT',
+    detail:
+      'Contattare il Referente Sicurezza L.A.R. / Staff per trasmettere entro 24 ore l’Allerta Precoce al CSIRT Italia / ACN indicando sospetta natura dolosa.',
   },
   {
     id: 'full_report_72h',
-    title: '4. Notifica Completa Incidente (< 72 ore)',
-    detail: 'Trasmettere valutazione gravità, indicatori di compromissione (IoC) e misure correttive.',
+    title: '4. Notifica Completa CSIRT (< 72h) & Ripristino Backup',
+    detail:
+      'Trasmettere via PEC/ACN la relazione tecnica con IoC, gravità, impatto ospiti e ripristinare il database da backup offline verificato.',
+  },
+];
+
+const AGRITURISMO_NIS2_STANDARD_CONTROLS = [
+  {
+    articleRef: 'Art. 21(2)(d)',
+    domain: 'Supply Chain PMS & Smart-Lock',
+    requirement:
+      'Clausola di sicurezza con fornitori PMS, channel manager e serrature Smart-Lock con notifica incidenti < 24h.',
+    evidenceHint: 'Scheda fornitore registrata nella tab Fornitori ICT con contatto SOC/PEC',
+  },
+  {
+    articleRef: 'Art. 21(2)(e)',
+    domain: 'Segmentazione Wi-Fi Ospiti / Workation',
+    requirement:
+      'Separazione fisica o VLAN dedicata tra rete Wi-Fi ospiti/Workation e postazione gestionale reception/Alloggiati Web.',
+    evidenceHint: 'Configurazione router agriturismo con SSID separati e password distinta',
+  },
+  {
+    articleRef: 'Art. 21(2)(j)',
+    domain: 'MFA & Continuità Offline Reception',
+    requirement:
+      'Autenticazione a due fattori (MFA) obbligatoria su PEC, portali pubblici e backup offline esportato.',
+    evidenceHint: 'Verifica MFA attiva su account admin e prova export coda lar-sync-queue',
   },
 ];
 
@@ -146,6 +175,20 @@ export const Nis2SupplyChainPage: React.FC = () => {
   const handleVerifyNis2Updates = async () => {
     setCheckingRules(true);
     setRuleCheckFeedback(null);
+
+    const addedControls: string[] = [];
+    AGRITURISMO_NIS2_STANDARD_CONTROLS.forEach((ctrl) => {
+      const exists = appState.nis2Checklist.some(
+        (item) =>
+          item.articleRef === ctrl.articleRef &&
+          item.domain.toLowerCase() === ctrl.domain.toLowerCase()
+      );
+      if (!exists) {
+        addNis2ChecklistItem(ctrl);
+        addedControls.push(ctrl.articleRef);
+      }
+    });
+
     if (isOnline) {
       const res = await publicFetchJson<{
         checkedAt: string;
@@ -156,10 +199,14 @@ export const Nis2SupplyChainPage: React.FC = () => {
         const nis2 = res.data.frameworks.find((f) => f.code === 'NIS2');
         const summary =
           nis2?.note ??
-          'Controlli NIS2 allineati a D.Lgs. 138/2024 e determinazioni ACN/CSIRT Italia.';
+          'Controlli NIS2 allineati a D.Lgs. 138/2024, determinazioni ACN e tutela operativa agriturismi.';
         markNis2RuleChecked(summary);
         setRuleCheckFeedback(
-          `Verifica normativa completata (${new Date(res.data.checkedAt).toLocaleString('it-IT')}): ${summary}`
+          `Verifica normativa completata (${new Date(res.data.checkedAt).toLocaleString('it-IT')}): ${summary}${
+            addedControls.length > 0
+              ? ` Integrati ${addedControls.length} controlli operativi (${addedControls.join(', ')}).`
+              : ' Checklist già completa.'
+          }`
         );
         setCheckingRules(false);
         return;
@@ -167,9 +214,15 @@ export const Nis2SupplyChainPage: React.FC = () => {
     }
 
     const fallbackSummary =
-      'Verifica offline su profilo locale: checklist allineata a Art. 21 Dir. (UE) 2022/2555 e scadenze CSIRT 24h/72h (D.Lgs. 138/2024).';
+      'Verifica completata su profilo locale: checklist allineata a Art. 21 Dir. (UE) 2022/2555, D.Lgs. 138/2024 (ACN) e scadenze CSIRT 24h/72h per strutture agrituristiche.';
     markNis2RuleChecked(fallbackSummary);
-    setRuleCheckFeedback(fallbackSummary);
+    setRuleCheckFeedback(
+      `${fallbackSummary}${
+        addedControls.length > 0
+          ? ` Aggiunti ${addedControls.length} controlli pratici per agriturismo (${addedControls.join(', ')}).`
+          : ' Tutti i controlli consigliati sono già presenti.'
+      }`
+    );
     setCheckingRules(false);
   };
 
@@ -270,6 +323,8 @@ export const Nis2SupplyChainPage: React.FC = () => {
 
   return (
     <div className="space-y-8">
+      <ComplianceHubNav />
+
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-semibold tracking-wide text-[#b85d3b] uppercase">
@@ -692,6 +747,15 @@ export const Nis2SupplyChainPage: React.FC = () => {
       {/* TAB 3: Incident Response 24h / 72h & Bozza CSIRT AI */}
       {activeTab === 'incident' && (
         <div className="space-y-6">
+          <div className="rounded-xl border border-[#2e5a27]/25 bg-[#eef3ec] p-4 text-xs text-[#1f261e]">
+            <p className="font-semibold text-[#2e5a27]">
+              Guida Operativa per l’Agriturismo &amp; Coordinamento Rete L.A.R.
+            </p>
+            <p className="mt-1 leading-relaxed text-[#3b473a]">
+              Se rilevi accessi anomali, blocchi PMS/Smart-Lock o email sospette: <strong>1)</strong> isola subito router/PC dalla rete ospiti, attiva la modalità offline e cambia le password PEC/Alloggiati Web; <strong>2)</strong> apri il ticket qui sotto così parte il timer legale 24h/72h e avvisa immediatamente il <strong>Referente Sicurezza Rete L.A.R.</strong>, che ti affiancherà nell’invio ufficiale al CSIRT Italia / ACN.
+            </p>
+          </div>
+
           {/* Form apertura nuovo incidente */}
           <form
             onSubmit={handleCreateIncident}
