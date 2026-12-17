@@ -747,7 +747,15 @@ export interface SecureVaultMessage {
   ttlSeconds: number;
 }
 
-export type EmergencyScenarioId = 'haccp_blackout' | 'ospiti' | 'meteo_arpae' | 'cyber_nis2';
+export type EmergencyScenarioId =
+  | 'haccp_blackout'
+  | 'ospiti'
+  | 'meteo_arpae'
+  | 'cyber_nis2'
+  | 'incendio_fumo'
+  | 'allergene_tossinfezione'
+  | 'infortunio_agricolo'
+  | 'guasto_idrico_gas';
 
 export type AiDecisionStatus = 'approved' | 'edited' | 'rejected';
 

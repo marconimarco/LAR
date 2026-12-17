@@ -773,6 +773,9 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             luggageTransfers: Array.isArray(ws.slices?.luggageTransfers)
               ? (ws.slices!.luggageTransfers as LuggageTransferRequest[])
               : prev.luggageTransfers,
+            emergencyCheckedIds: Array.isArray(ws.slices?.emergencyCheckedIds)
+              ? (ws.slices!.emergencyCheckedIds as string[])
+              : prev.emergencyCheckedIds,
           }));
         }
       } else if (meRes.offlineFallback) {
@@ -2731,24 +2734,34 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, []);
 
-  const toggleEmergencyStep = useCallback((stepId: string) => {
-    setAppState((prev) => {
-      const exists = prev.emergencyCheckedIds.includes(stepId);
-      return {
+  const toggleEmergencyStep = useCallback(
+    (stepId: string) => {
+      const exists = appState.emergencyCheckedIds.includes(stepId);
+      const nextChecked = exists
+        ? appState.emergencyCheckedIds.filter((id) => id !== stepId)
+        : [...appState.emergencyCheckedIds, stepId];
+      setAppState((prev) => ({
         ...prev,
-        emergencyCheckedIds: exists
-          ? prev.emergencyCheckedIds.filter((id) => id !== stepId)
-          : [...prev.emergencyCheckedIds, stepId],
-      };
-    });
-  }, []);
+        emergencyCheckedIds: nextChecked,
+      }));
+      pushRemoteMutation('/api/workspace/slice', 'PUT', {
+        moduleKey: 'emergencyCheckedIds',
+        payload: nextChecked,
+      });
+    },
+    [appState.emergencyCheckedIds, pushRemoteMutation]
+  );
 
   const resetEmergencyChecklist = useCallback(() => {
     setAppState((prev) => ({
       ...prev,
       emergencyCheckedIds: [],
     }));
-  }, []);
+    pushRemoteMutation('/api/workspace/slice', 'PUT', {
+      moduleKey: 'emergencyCheckedIds',
+      payload: [],
+    });
+  }, [pushRemoteMutation]);
 
   const addCopilotDoc = useCallback(
     (input: {
