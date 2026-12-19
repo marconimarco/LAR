@@ -13,6 +13,8 @@ import type {
 import { requireFirebaseAuth, requireRole, type AuthRequest } from './authMiddleware.ts';
 import { isDatabaseConfigured, verifyDatabaseConnection } from './db.ts';
 import { adminAuth } from './firebaseAdmin.ts';
+import { getLastMigrationStatus, runMigrationsAndSeed } from './migrate.ts';
+import { syncWorkspaceSliceToTables } from './repositories/relationalSync.ts';
 import {
   createAiDecision,
   createAiOutput,
@@ -24,6 +26,7 @@ import { listAuthLogs, listFailedAuthLogs, recordAuthLog } from './repositories/
 import {
   createCopilotDoc,
   deleteCopilotDocById,
+  findCopilotDocById,
   listCopilotDocs,
 } from './repositories/copilotDocs.ts';
 import { createIsoAudit, listIsoAudits } from './repositories/iso.ts';
@@ -39,6 +42,7 @@ import {
   createStructure,
   listStructures,
   resolveStructureUuid,
+  setStructureOwner,
   updateStructureDetails,
   updateStructureStatus,
 } from './repositories/structures.ts';
@@ -47,6 +51,8 @@ import {
   createAdminManagedUser,
   enforceTwoFactorPolicyForRoles,
   listUsers,
+  promoteUserToOwner,
+  setUserPrimaryStructureIfEmpty,
   updateUserTwoFactorStatus,
 } from './repositories/users.ts';
 import {
@@ -110,7 +116,14 @@ const VALID_CHECKIN_STATUS = new Set<CheckInApprovalStatus>([
   'in_attesa_host',
   'approvato',
 ]);
-const VALID_ISO_STANDARDS = new Set<IsoStandardCode>(['ISO_21401', 'ISO_22000', 'ISO_9001']);
+const VALID_ISO_STANDARDS = new Set<IsoStandardCode>([
+  'ISO_21401',
+  'ISO_22000',
+  'ISO_9001',
+  'ISO_14001',
+  'ISO_22005',
+  'ISO_45001',
+]);
 const VALID_AI_DECISIONS = new Set<AiDecisionKind>(['approved', 'edited', 'rejected']);
 const VALID_ADOPTION_KINDS = new Set<AdoptionKind>(['Filare', 'Alveare', 'Albero']);
 const VALID_COMPLIANCE_KINDS = new Set([
@@ -129,6 +142,7 @@ const ALLOWED_WORKSPACE_SLICES = new Set([
   'prevalenceEntries',
   'staffShifts',
   'institutionalRecords',
+  'institutionalCodeTables',
   'luggageTransfers',
   'tableOrders',
   'reviews',
@@ -137,8 +151,23 @@ const ALLOWED_WORKSPACE_SLICES = new Set([
   'fidelity',
   'bookedEventIds',
   'emergencyCheckedIds',
+  'isoAudits',
   'metaTimestamps',
 ]);
+
+function sanitizeImageUrl(raw: unknown): string | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/')) return trimmed.slice(0, 500);
+  if (/^https:\/\//i.test(trimmed)) return trimmed.slice(0, 1200);
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed) && trimmed.length <= 700_000) {
+    return trimmed;
+  }
+  return undefined;
+}
 
 function ensureDbOr503(res: Response): boolean {
   if (!isDatabaseConfigured()) {
@@ -180,6 +209,7 @@ export function createApiRouter(): Router {
   // Diagnostica database (senza esporre segreti o stringa DATABASE_URL)
   router.get('/health', async (_req: Request, res: Response) => {
     const health = await verifyDatabaseConnection();
+    const lastMigration = getLastMigrationStatus();
     res.status(200).json({
       ok: true,
       database: {
@@ -188,6 +218,14 @@ export function createApiRouter(): Router {
         driver: health.driver,
         tablesCount: health.tables.length,
         tables: health.tables,
+        migration: lastMigration
+          ? {
+              migrated: lastMigration.migrated,
+              ranAt: lastMigration.ranAt ?? null,
+              seededStructures: lastMigration.seededStructures,
+              error: lastMigration.error ?? null,
+            }
+          : null,
       },
     });
   });
@@ -404,6 +442,7 @@ export function createApiRouter(): Router {
         province: row.province,
         municipality: row.municipality || row.address,
         ownerName: row.owner_name,
+        ownerUserId: row.owner_user_id ?? undefined,
         status: row.status,
         roomsTotal: row.rooms_total,
         pricePerNightEur: Number(row.price_per_night_eur || 110),
@@ -731,6 +770,126 @@ export function createApiRouter(): Router {
     res.status(200).json({ ok: true, data: req.principal });
   });
 
+  // Auto-registrazione proprietario agriturismo (1 o più strutture associate su Neon)
+  router.post('/auth/register-owner', async (req: AuthRequest, res: Response) => {
+    if (!ensureDbOr503(res)) return;
+    const body = (req.body ?? {}) as {
+      fullName?: unknown;
+      structures?: Array<{
+        name?: unknown;
+        region?: unknown;
+        province?: unknown;
+        municipality?: unknown;
+        address?: unknown;
+        roomsTotal?: unknown;
+        pricePerNightEur?: unknown;
+        description?: unknown;
+      }>;
+    };
+    const fullName =
+      typeof body.fullName === 'string' && body.fullName.trim()
+        ? body.fullName.trim().slice(0, 120)
+        : req.principal!.email.split('@')[0] || 'Titolare Agriturismo';
+
+    const rawStructures = Array.isArray(body.structures) ? body.structures.slice(0, 10) : [];
+    if (rawStructures.length === 0) {
+      res.status(400).json({ ok: false, error: 'Inserisci almeno un agriturismo da registrare.' });
+      return;
+    }
+
+    const sanitizedStructures = rawStructures
+      .map((s) => {
+        const name = typeof s.name === 'string' ? s.name.trim().slice(0, 140) : '';
+        const provRaw = typeof s.province === 'string' ? s.province.trim().toUpperCase() : '';
+        const province = VALID_PROVINCE_CODE.test(provRaw) ? provRaw : 'BO';
+        const municipality =
+          typeof s.municipality === 'string' && s.municipality.trim()
+            ? s.municipality.trim().slice(0, 140)
+            : typeof s.address === 'string'
+              ? s.address.trim().slice(0, 140)
+              : '';
+        const region =
+          typeof s.region === 'string' && s.region.trim()
+            ? s.region.trim().slice(0, 80)
+            : getRegionForProvince(province)?.name ?? 'Emilia-Romagna';
+        const roomsTotal = Math.max(1, Math.min(80, Number(s.roomsTotal) || 6));
+        const pricePerNightEur = Math.max(30, Math.min(2000, Number(s.pricePerNightEur) || 120));
+        const description =
+          typeof s.description === 'string' && s.description.trim()
+            ? s.description.trim().slice(0, 800)
+            : `Agriturismo associato alla rete L.A.R. gestito da ${fullName}.`;
+        return { name, province, municipality, region, roomsTotal, pricePerNightEur, description };
+      })
+      .filter((s) => s.name && s.municipality);
+
+    if (sanitizedStructures.length === 0) {
+      res.status(400).json({
+        ok: false,
+        error: 'Nome e comune obbligatori per ogni agriturismo inserito.',
+      });
+      return;
+    }
+
+    try {
+      const ownerUser = await promoteUserToOwner({
+        firebaseUid: req.principal!.firebaseUid,
+        email: req.principal!.email || `${req.principal!.firebaseUid}@lar-rete.local`,
+        name: fullName,
+        structureId: null,
+      });
+
+      const createdRows = [];
+      const structureIds: string[] = [];
+      for (const item of sanitizedStructures) {
+        const slug = `agri-${item.name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '')}-${Math.random().toString(36).slice(2, 6)}`;
+        const created = await createStructure({
+          slug,
+          name: item.name,
+          region: item.region,
+          province: item.province,
+          address: item.municipality,
+          municipality: item.municipality,
+          ownerName: fullName,
+          ownerUserId: ownerUser.id,
+          roomsTotal: item.roomsTotal,
+          annualFeeEur: 650,
+          pricePerNightEur: item.pricePerNightEur,
+          description: item.description,
+        });
+        createdRows.push(created);
+        structureIds.push(created.id);
+        if (created.slug) structureIds.push(created.slug);
+      }
+
+      if (createdRows[0]) {
+        await setUserPrimaryStructureIfEmpty(ownerUser.id, createdRows[0].id);
+      }
+
+      await recordAuthLog({
+        userId: ownerUser.id,
+        event: `OWNER_SELF_REGISTERED:${createdRows.length}_STRUCTURES`,
+        ip: req.ip || '0.0.0.0',
+        userAgent: String(req.headers['user-agent'] ?? '').slice(0, 240),
+      });
+
+      res.status(201).json({
+        ok: true,
+        data: {
+          role: ownerUser.role,
+          dbUserId: ownerUser.id,
+          structureId: ownerUser.structure_id ?? createdRows[0]?.id ?? null,
+          structureIds,
+          createdStructures: createdRows,
+        },
+      });
+    } catch (error) {
+      handleDbError(res, error, 'auth/register-owner');
+    }
+  });
+
   router.post('/users/me/2fa-status', async (req: AuthRequest, res: Response) => {
     const body = (req.body ?? {}) as { enabled?: unknown };
     const enabled = body.enabled === true;
@@ -774,6 +933,7 @@ export function createApiRouter(): Router {
         name?: unknown;
         role?: unknown;
         structureId?: unknown;
+        structureIds?: unknown;
         twoFactorRequired?: unknown;
       };
       const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
@@ -783,10 +943,13 @@ export function createApiRouter(): Router {
         typeof body.role === 'string' && VALID_ROLES.has(body.role as UserRole)
           ? (body.role as UserRole)
           : null;
+      const requestedStructureIds = Array.isArray(body.structureIds)
+        ? body.structureIds.map((v) => String(v).trim()).filter(Boolean)
+        : [];
       const structureId =
         typeof body.structureId === 'string' && body.structureId.trim().length > 0
           ? body.structureId.trim()
-          : null;
+          : requestedStructureIds[0] ?? null;
       const twoFactorRequired = body.twoFactorRequired === true;
 
       if (!email || !email.includes('@') || password.length < 8 || !name || !role) {
@@ -848,6 +1011,15 @@ export function createApiRouter(): Router {
           structureId: resolvedStructureId,
           twoFactorRequired,
         });
+        const allRequested = Array.from(
+          new Set([
+            ...(structureId ? [structureId] : []),
+            ...requestedStructureIds,
+          ])
+        );
+        for (const sId of allRequested) {
+          await setStructureOwner(sId, dbUser.id).catch(() => undefined);
+        }
         await recordAuthLog({
           userId: req.principal!.dbUserId,
           event: `ADMIN_CREATED_USER:${email}:${role}`,
@@ -881,6 +1053,32 @@ export function createApiRouter(): Router {
     }
   );
 
+  // Trigger manuale migrazione e collegamento Foreign Key su Neon (solo Admin)
+  router.post(
+    '/admin/db-migrate',
+    requireRole(['admin']),
+    async (_req: AuthRequest, res: Response) => {
+      if (!ensureDbOr503(res)) return;
+      try {
+        const result = await runMigrationsAndSeed();
+        res.status(result.migrated ? 200 : 503).json({
+          ok: result.migrated,
+          data: {
+            migrated: result.migrated,
+            driver: result.driver,
+            tablesCount: result.tables.length,
+            tables: result.tables,
+            seededStructures: result.seededStructures,
+            ranAt: result.ranAt,
+            error: result.error,
+          },
+        });
+      } catch (error) {
+        handleDbError(res, error, 'admin/db-migrate');
+      }
+    }
+  );
+
   // Structures
   router.get('/structures', async (_req: AuthRequest, res: Response) => {
     if (!ensureDbOr503(res)) return;
@@ -894,7 +1092,7 @@ export function createApiRouter(): Router {
 
   router.post(
     '/structures',
-    requireRole(['admin']),
+    requireRole(['admin', 'member']),
     async (req: AuthRequest, res: Response) => {
       if (!ensureDbOr503(res)) return;
       const body = (req.body ?? {}) as {
@@ -903,14 +1101,23 @@ export function createApiRouter(): Router {
         region?: unknown;
         province?: unknown;
         address?: unknown;
+        municipality?: unknown;
         ownerName?: unknown;
         roomsTotal?: unknown;
         annualFeeEur?: unknown;
         pricePerNightEur?: unknown;
+        certifications?: unknown;
+        specialties?: unknown;
+        experiences?: unknown;
+        allergenOptions?: unknown;
+        ebikeCharging?: unknown;
+        luggageTransferHub?: unknown;
+        workation?: unknown;
+        imageUrl?: unknown;
         description?: unknown;
         ragNotes?: unknown;
       };
-      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      const name = typeof body.name === 'string' ? body.name.trim().slice(0, 140) : '';
       const rawProv = typeof body.province === 'string' ? body.province.trim().toUpperCase() : '';
       const province =
         VALID_PROVINCE_CODE.test(rawProv) && (getProvinceInfo(rawProv) !== undefined || rawProv.length === 2)
@@ -918,36 +1125,70 @@ export function createApiRouter(): Router {
           : null;
       const resolvedRegion =
         typeof body.region === 'string' && body.region.trim()
-          ? body.region.trim()
+          ? body.region.trim().slice(0, 80)
           : province
             ? getRegionForProvince(province)?.name ?? ''
             : '';
-      const address = typeof body.address === 'string' ? body.address.trim() : '';
+      const address =
+        typeof body.address === 'string' && body.address.trim()
+          ? body.address.trim().slice(0, 140)
+          : typeof body.municipality === 'string'
+            ? body.municipality.trim().slice(0, 140)
+            : '';
+      const municipality =
+        typeof body.municipality === 'string' && body.municipality.trim()
+          ? body.municipality.trim().slice(0, 140)
+          : address;
       const roomsTotal = Number(body.roomsTotal ?? 6);
       const annualFeeEur = Number(body.annualFeeEur ?? 650);
       const pricePerNightEur = Number(body.pricePerNightEur ?? 110);
 
       if (!name || !province || !address) {
-        res.status(400).json({ ok: false, error: 'Nome, provincia e indirizzo obbligatori.' });
+        res.status(400).json({ ok: false, error: 'Nome, provincia e comune/indirizzo obbligatori.' });
         return;
       }
 
+      const toStrArr = (v: unknown): string[] | undefined =>
+        Array.isArray(v)
+          ? v.map((x) => String(x).trim()).filter(Boolean).slice(0, 20)
+          : undefined;
+
       try {
         const created = await createStructure({
-          slug: typeof body.slug === 'string' ? body.slug.trim() : null,
+          slug: typeof body.slug === 'string' && body.slug.trim() ? body.slug.trim() : null,
           name,
           region: resolvedRegion,
           province,
           address,
-          municipality: address,
-          ownerName: typeof body.ownerName === 'string' ? body.ownerName.trim() : '',
+          municipality,
+          ownerName:
+            typeof body.ownerName === 'string' && body.ownerName.trim()
+              ? body.ownerName.trim().slice(0, 120)
+              : req.principal!.email.split('@')[0] || '',
           ownerUserId: req.principal!.dbUserId,
-          roomsTotal: Number.isFinite(roomsTotal) ? roomsTotal : 6,
+          roomsTotal: Number.isFinite(roomsTotal) ? Math.max(1, Math.round(roomsTotal)) : 6,
           annualFeeEur: Number.isFinite(annualFeeEur) ? annualFeeEur : 650,
-          pricePerNightEur: Number.isFinite(pricePerNightEur) ? pricePerNightEur : 110,
-          description: typeof body.description === 'string' ? body.description.trim() : '',
-          ragNotes: typeof body.ragNotes === 'string' ? body.ragNotes.trim() : '',
+          pricePerNightEur: Number.isFinite(pricePerNightEur) ? Math.max(25, pricePerNightEur) : 110,
+          certifications: toStrArr(body.certifications),
+          specialties: toStrArr(body.specialties),
+          experiences: toStrArr(body.experiences),
+          allergenOptions: toStrArr(body.allergenOptions),
+          ebikeCharging: typeof body.ebikeCharging === 'boolean' ? body.ebikeCharging : undefined,
+          luggageTransferHub:
+            typeof body.luggageTransferHub === 'boolean' ? body.luggageTransferHub : undefined,
+          workation:
+            body.workation && typeof body.workation === 'object'
+              ? (body.workation as Record<string, unknown>)
+              : undefined,
+          imageUrl: sanitizeImageUrl(body.imageUrl) ?? null,
+          description: typeof body.description === 'string' ? body.description.trim().slice(0, 1500) : '',
+          ragNotes: typeof body.ragNotes === 'string' ? body.ragNotes.trim().slice(0, 2000) : '',
         });
+        if (req.principal!.dbUserId) {
+          await setUserPrimaryStructureIfEmpty(req.principal!.dbUserId, created.id).catch(
+            () => undefined
+          );
+        }
         res.status(201).json({ ok: true, data: created });
       } catch (error) {
         handleDbError(res, error, 'structures:create');
@@ -979,29 +1220,41 @@ export function createApiRouter(): Router {
     }
   );
 
-  // Aggiornamento contenuti scheda struttura e conoscenza RAG per AI Concierge
+  // Aggiornamento completo scheda pubblica Esplora & Workation e conoscenza RAG (strictly scoped)
   router.patch(
     '/structures/:id/details',
     requireRole(['admin', 'member']),
     async (req: AuthRequest, res: Response) => {
       if (!ensureDbOr503(res)) return;
       const targetId = String(req.params.id);
-      if (
-        req.principal!.role === 'member' &&
-        req.principal!.structureId &&
-        req.principal!.structureId !== targetId
-      ) {
+      if (req.principal!.role === 'member') {
+        const ownedIds = req.principal!.structureIds;
         const resolved = await resolveStructureUuid(targetId).catch(() => null);
-        if (resolved && resolved !== req.principal!.structureId) {
+        const matchesDirect = ownedIds.includes(targetId) || req.principal!.structureId === targetId;
+        const matchesResolved = Boolean(
+          resolved && (ownedIds.includes(resolved) || req.principal!.structureId === resolved)
+        );
+        if (!matchesDirect && !matchesResolved) {
           res.status(403).json({
             ok: false,
-            error: 'Un associato può aggiornare solo i contenuti RAG della propria struttura.',
+            error: 'Un proprietario può modificare esclusivamente le schede dei propri agriturismi.',
           });
           return;
         }
       }
 
       const body = (req.body ?? {}) as {
+        name?: unknown;
+        region?: unknown;
+        province?: unknown;
+        address?: unknown;
+        municipality?: unknown;
+        roomsTotal?: unknown;
+        certifications?: unknown;
+        ebikeCharging?: unknown;
+        luggageTransferHub?: unknown;
+        workation?: unknown;
+        imageUrl?: unknown;
         description?: unknown;
         ragNotes?: unknown;
         specialties?: unknown;
@@ -1015,17 +1268,48 @@ export function createApiRouter(): Router {
           ? val.map((v) => String(v).trim()).filter(Boolean).slice(0, 20)
           : undefined;
 
+      const rawProvince = typeof body.province === 'string' ? body.province.trim().toUpperCase() : undefined;
+      const province =
+        rawProvince && VALID_PROVINCE_CODE.test(rawProvince) ? rawProvince : undefined;
+
       try {
         const updated = await updateStructureDetails({
           id: targetId,
-          description: typeof body.description === 'string' ? body.description.trim() : undefined,
-          ragNotes: typeof body.ragNotes === 'string' ? body.ragNotes.trim() : undefined,
+          name: typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 140) : undefined,
+          region: typeof body.region === 'string' && body.region.trim() ? body.region.trim().slice(0, 80) : undefined,
+          province,
+          address:
+            typeof body.municipality === 'string' && body.municipality.trim()
+              ? body.municipality.trim().slice(0, 140)
+              : typeof body.address === 'string' && body.address.trim()
+                ? body.address.trim().slice(0, 140)
+                : undefined,
+          municipality:
+            typeof body.municipality === 'string' && body.municipality.trim()
+              ? body.municipality.trim().slice(0, 140)
+              : undefined,
+          roomsTotal:
+            typeof body.roomsTotal === 'number' && Number.isFinite(body.roomsTotal)
+              ? Math.max(1, Math.round(body.roomsTotal))
+              : undefined,
+          certifications: toStringArray(body.certifications),
+          ebikeCharging:
+            typeof body.ebikeCharging === 'boolean' ? body.ebikeCharging : undefined,
+          luggageTransferHub:
+            typeof body.luggageTransferHub === 'boolean' ? body.luggageTransferHub : undefined,
+          workation:
+            body.workation && typeof body.workation === 'object'
+              ? (body.workation as Record<string, unknown>)
+              : undefined,
+          imageUrl: sanitizeImageUrl(body.imageUrl),
+          description: typeof body.description === 'string' ? body.description.trim().slice(0, 2000) : undefined,
+          ragNotes: typeof body.ragNotes === 'string' ? body.ragNotes.trim().slice(0, 2500) : undefined,
           specialties: toStringArray(body.specialties),
           experiences: toStringArray(body.experiences),
           allergenOptions: toStringArray(body.allergenOptions),
           pricePerNightEur:
             typeof body.pricePerNightEur === 'number' && Number.isFinite(body.pricePerNightEur)
-              ? body.pricePerNightEur
+              ? Math.max(25, body.pricePerNightEur)
               : undefined,
         });
         if (!updated) {
@@ -1046,6 +1330,7 @@ export function createApiRouter(): Router {
       const rows = await listReservations({
         role: req.principal!.role,
         structureId: req.principal!.structureId,
+        structureIds: req.principal!.structureIds,
         userEmail: req.principal!.email,
       });
       res.status(200).json({ ok: true, data: rows });
@@ -1185,6 +1470,7 @@ export function createApiRouter(): Router {
         const rows = await listIsoAudits({
           role: req.principal!.role,
           structureId: req.principal!.structureId,
+          structureIds: req.principal!.structureIds,
         });
         res.status(200).json({ ok: true, data: rows });
       } catch (error) {
@@ -1254,6 +1540,7 @@ export function createApiRouter(): Router {
         const rows = await listPrevalenceRecords({
           role: req.principal!.role,
           structureId: req.principal!.structureId,
+          structureIds: req.principal!.structureIds,
         });
         res.status(200).json({ ok: true, data: rows });
       } catch (error) {
@@ -1543,13 +1830,25 @@ export function createApiRouter(): Router {
         return;
       }
 
-      if (req.principal!.role === 'member' && topicType === 'agriturismo' && req.principal!.structureId) {
+      if (
+        req.principal!.role === 'member' &&
+        topicType === 'agriturismo' &&
+        req.principal!.structureIds.length > 0
+      ) {
         const structures = await listStructures().catch(() => []);
-        const own = structures.find((s) => s.id === req.principal!.structureId);
-        if (own && own.name !== targetName) {
+        const ownedNames = new Set(
+          structures
+            .filter(
+              (s) =>
+                req.principal!.structureIds.includes(s.id) ||
+                (s.slug ? req.principal!.structureIds.includes(s.slug) : false)
+            )
+            .map((s) => s.name)
+        );
+        if (ownedNames.size > 0 && !ownedNames.has(targetName)) {
           res.status(403).json({
             ok: false,
-            error: 'Un associato può caricare documenti agriturismo solo per la propria struttura.',
+            error: 'Un proprietario può caricare documenti agriturismo solo per le proprie strutture.',
           });
           return;
         }
@@ -1585,11 +1884,40 @@ export function createApiRouter(): Router {
 
   router.delete(
     '/copilot-docs/:id',
-    requireRole(['admin', 'member', 'staff']),
+    requireRole(['admin', 'member']),
     async (req: AuthRequest, res: Response) => {
       if (!ensureDbOr503(res)) return;
       try {
-        const deleted = await deleteCopilotDocById(String(req.params.id));
+        const docId = String(req.params.id);
+        const existing = await findCopilotDocById(docId);
+        if (!existing) {
+          res.status(404).json({ ok: false, error: 'Documento non trovato.' });
+          return;
+        }
+        if (
+          req.principal!.role === 'member' &&
+          existing.topic_type === 'agriturismo' &&
+          req.principal!.structureIds.length > 0
+        ) {
+          const structures = await listStructures().catch(() => []);
+          const ownedNames = new Set(
+            structures
+              .filter(
+                (s) =>
+                  req.principal!.structureIds.includes(s.id) ||
+                  (s.slug ? req.principal!.structureIds.includes(s.slug) : false)
+              )
+              .map((s) => s.name)
+          );
+          if (ownedNames.size > 0 && !ownedNames.has(existing.target_name)) {
+            res.status(403).json({
+              ok: false,
+              error: 'Un proprietario può eliminare solo i documenti delle proprie strutture.',
+            });
+            return;
+          }
+        }
+        const deleted = await deleteCopilotDocById(docId);
         if (!deleted) {
           res.status(404).json({ ok: false, error: 'Documento non trovato.' });
           return;
@@ -1605,6 +1933,12 @@ export function createApiRouter(): Router {
   router.get('/workspace', async (req: AuthRequest, res: Response) => {
     if (!ensureDbOr503(res)) return;
     const role = req.principal!.role;
+    const tenantCtx = {
+      role,
+      structureId: req.principal!.structureId,
+      structureIds: req.principal!.structureIds,
+      userEmail: req.principal!.email,
+    };
     try {
       const [
         adoptableProjects,
@@ -1621,6 +1955,7 @@ export function createApiRouter(): Router {
         academyCompletions,
         compliance,
         reservations,
+        isoAudits,
       ] = await Promise.all([
         listAdoptableProjects(),
         listAdoptions(),
@@ -1630,18 +1965,15 @@ export function createApiRouter(): Router {
         role === 'guest' ? Promise.resolve(undefined) : listSurplusListings(),
         role === 'guest'
           ? Promise.resolve(undefined)
-          : listEnergyReadings(role === 'member' ? req.principal!.structureId : null),
+          : listEnergyReadings(role === 'member' ? req.principal!.structureIds : null),
         role === 'guest' ? Promise.resolve(undefined) : listFieldLogs(),
         role === 'guest' ? Promise.resolve(undefined) : listMaintenanceItems(),
         role === 'guest' ? Promise.resolve(undefined) : listEquipmentBookings(),
         role === 'guest' ? Promise.resolve(undefined) : listAcademyCourses(),
         role === 'guest' ? Promise.resolve(undefined) : listAcademyCompletions(),
         role === 'guest' ? Promise.resolve(undefined) : listComplianceRecords(),
-        listReservations({
-          role: req.principal!.role,
-          structureId: req.principal!.structureId,
-          userEmail: req.principal!.email,
-        }),
+        listReservations(tenantCtx),
+        role === 'guest' ? Promise.resolve(undefined) : listIsoAudits(tenantCtx).catch(() => []),
       ]);
 
       res.status(200).json({
@@ -1660,6 +1992,7 @@ export function createApiRouter(): Router {
           customAcademyCourses,
           academyCompletions,
           compliance,
+          isoAudits,
           slices:
             role === 'guest'
               ? {
@@ -1689,6 +2022,9 @@ export function createApiRouter(): Router {
       }
       try {
         await upsertWorkspaceSlice(moduleKey, body.payload, req.principal!.email || 'user');
+        await syncWorkspaceSliceToTables(moduleKey, body.payload).catch((err) => {
+          console.warn(`Sync tabella relazionale per ${moduleKey} non riuscita:`, err);
+        });
         res.status(200).json({ ok: true });
       } catch (error) {
         handleDbError(res, error, 'workspace:slice');
@@ -1787,6 +2123,17 @@ export function createApiRouter(): Router {
         res.status(400).json({ ok: false, error: 'Dati lettura consumi incompleti.' });
         return;
       }
+      if (
+        req.principal!.role === 'member' &&
+        req.principal!.structureIds.length > 0 &&
+        !req.principal!.structureIds.includes(String(body.agriturismoId))
+      ) {
+        res.status(403).json({
+          ok: false,
+          error: 'Un proprietario può inserire consumi solo per le proprie strutture.',
+        });
+        return;
+      }
       try {
         const saved = await insertEnergyReading({
           id: String(body.id).slice(0, 64),
@@ -1826,6 +2173,17 @@ export function createApiRouter(): Router {
         res.status(400).json({ ok: false, error: 'Dati attività campagna/cantina incompleti.' });
         return;
       }
+      if (
+        req.principal!.role === 'member' &&
+        req.principal!.structureIds.length > 0 &&
+        !req.principal!.structureIds.includes(String(body.agriturismoId))
+      ) {
+        res.status(403).json({
+          ok: false,
+          error: 'Un proprietario può registrare attività solo per le proprie strutture.',
+        });
+        return;
+      }
       try {
         const saved = await upsertFieldLog({
           id: String(body.id).slice(0, 64),
@@ -1861,6 +2219,17 @@ export function createApiRouter(): Router {
       const body = (req.body ?? {}) as Partial<MaintenanceScheduleItem>;
       if (!body.id || !body.agriturismoId || !body.assetName || !body.dueDate) {
         res.status(400).json({ ok: false, error: 'Dati manutenzione incompleti.' });
+        return;
+      }
+      if (
+        req.principal!.role === 'member' &&
+        req.principal!.structureIds.length > 0 &&
+        !req.principal!.structureIds.includes(String(body.agriturismoId))
+      ) {
+        res.status(403).json({
+          ok: false,
+          error: 'Un proprietario può gestire manutenzioni solo per le proprie strutture.',
+        });
         return;
       }
       try {
@@ -2055,7 +2424,7 @@ export function createApiRouter(): Router {
 
   router.delete(
     '/compliance/records/:id',
-    requireRole(['admin', 'member', 'staff']),
+    requireRole(['admin', 'member']),
     async (req: AuthRequest, res: Response) => {
       if (!ensureDbOr503(res)) return;
       try {

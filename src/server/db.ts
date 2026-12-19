@@ -10,6 +10,7 @@ declare global {
 export interface TenantQueryContext {
   role: string;
   structureId: string | null;
+  structureIds?: string[];
   userEmail?: string | null;
 }
 
@@ -155,6 +156,9 @@ export async function withTenantTransaction<T>(
     await client.query("SELECT set_config('app.current_role', $1, true)", [tenant.role]);
     await client.query("SELECT set_config('app.current_structure_id', $1, true)", [
       tenant.structureId ?? '',
+    ]);
+    await client.query("SELECT set_config('app.current_structure_ids', $1, true)", [
+      (tenant.structureIds ?? (tenant.structureId ? [tenant.structureId] : [])).join(','),
     ]);
     await client.query("SELECT set_config('app.current_user_email', $1, true)", [
       tenant.userEmail ?? '',

@@ -54,6 +54,19 @@ export async function createCopilotDoc(input: {
   return result.rows[0];
 }
 
+export async function findCopilotDocById(
+  idOrExternalId: string
+): Promise<DbCopilotDocRow | null> {
+  const result = await queryDb<DbCopilotDocRow>(
+    `SELECT id, external_id, topic_type, target_name, title, content, updated_by, updated_at::text
+     FROM copilot_docs
+     WHERE id::text = $1 OR external_id = $1
+     LIMIT 1`,
+    [idOrExternalId]
+  );
+  return result.rows[0] ?? null;
+}
+
 export async function deleteCopilotDocById(idOrExternalId: string): Promise<boolean> {
   const result = await queryDb<{ id: string }>(
     `DELETE FROM copilot_docs

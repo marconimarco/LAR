@@ -1172,6 +1172,7 @@ export const ACADEMY_COURSES: AcademyCourse[] = [
     id: 'CRS-ACC',
     topic: 'Accoglienza',
     title: 'Accoglienza Rurale & Gestione Allergeni a Tavola',
+    targetRoles: ['Titolare Agriturismo', 'Accoglienza & Reception', 'Cucina & Sala'],
     durationMinutes: 8,
     summary:
       'Protocollo di benvenuto in agriturismo, comunicazione chiara sul Menù QR e prevenzione della contaminazione crociata in cucina secondo Reg. UE 1169/2011.',
@@ -1229,6 +1230,7 @@ export const ACADEMY_COURSES: AcademyCourse[] = [
     id: 'CRS-LIN',
     topic: 'Lingue',
     title: 'Frasario Ospitalità & Cantina in Inglese e Tedesco',
+    targetRoles: ['Accoglienza & Reception', 'Cantina & Sommelier', 'Cucina & Sala'],
     durationMinutes: 10,
     summary:
       'Espressioni pratiche per illustrare vini rifermentati sui lieviti, opzioni workation e check-in autonomo a ospiti internazionali.',
@@ -1286,6 +1288,7 @@ export const ACADEMY_COURSES: AcademyCourse[] = [
     id: 'CRS-SIC',
     topic: 'Sicurezza',
     title: 'Sicurezza Aziendale, Cantina & Autocontrollo HACCP',
+    targetRoles: ['Cucina & Sala', 'Cantina & Sommelier', 'Sicurezza & Emergenze', 'Tutto lo Staff'],
     durationMinutes: 12,
     summary:
       'Procedure operative per l’accesso in locali di fermentazione, controllo temperature celle frigo e sicurezza ospiti nelle aree agricole.',
@@ -1343,6 +1346,7 @@ export const ACADEMY_COURSES: AcademyCourse[] = [
     id: 'CRS-ISO',
     topic: 'ISO',
     title: 'Qualità ISO 9001, Tracciabilità ISO 22005 & Sostenibilità',
+    targetRoles: ['Titolare Agriturismo', 'Cucina & Sala', 'Caseificio & Trasformazione'],
     durationMinutes: 9,
     summary:
       'Gestione documentale dei lotti di prodotto per il Passaporto Digitale, adempimenti Questura Art. 109 TULPS e audit interni per la rete Emilia-Romagna.',
@@ -1396,6 +1400,7 @@ export const ACADEMY_COURSES: AcademyCourse[] = [
     id: 'CRS-NIS2',
     topic: 'NIS2',
     title: 'Direttiva NIS2, Continuità Offline & Protezione Accessi RBAC',
+    targetRoles: ['Titolare Agriturismo', 'Accoglienza & Reception', 'Tutto lo Staff'],
     durationMinutes: 7,
     summary:
       'Buone pratiche di resilienza digitale in agriturismo secondo D.Lgs. 138/2024: separazione dei ruoli, backup 3-2-1, MFA e gestione incidenti CSIRT.',
@@ -1446,6 +1451,466 @@ export const ACADEMY_COURSES: AcademyCourse[] = [
         correctIndex: 1,
         explanation:
           'La PWA salva localmente in modo strutturato e sincronizza in automatico al ripristino della rete.',
+      },
+    ],
+  },
+  {
+    id: 'CRS-RECEP',
+    topic: 'Accoglienza',
+    title: 'Reception, Self Check-in Smart Lock & Adempimenti TULPS / ROSS 1000',
+    targetRoles: ['Accoglienza & Reception', 'Titolare Agriturismo'],
+    durationMinutes: 11,
+    summary:
+      'Manuale operativo passo-passo per accoglienza camere e Workation: verifica identità de visu/da remoto, emissione PIN temporaneo, tassa soggiorno e invio Questura.',
+    keyPoints: [
+      'Verificare il documento originale dell’ospite (Tipo 16/17/19) prima di abilitare il PIN smart-lock.',
+      'Inviare il tracciato 168 caratteri su Alloggiati Web entro 24h (entro 6h se soggiorno di 1 notte).',
+      'Comunicare i flussi turistici ISTAT ROSS 1000 e illustrare il pacchetto Workation al check-in.',
+    ],
+    manualSections: [
+      {
+        heading: '1. Flusso Check-in in presenza e Self Check-in assistito',
+        roleFocus: 'Accoglienza & Reception',
+        content:
+          'Controllare corrispondenza foto/documento dell’ospite principale (Capofamiglia codice 17, Capogruppo codice 19 o Singolo codice 16). Per familiari (18) e membri gruppo (20) non è obbligatorio registrare gli estremi del documento ma restano obbligatori nome, cognome, sesso, data e luogo di nascita e cittadinanza.',
+      },
+      {
+        heading: '2. Gestione Smart Lock e Postazioni Workation',
+        roleFocus: 'Accoglienza & Reception',
+        content:
+          'Generare il PIN temporaneo solo dopo validazione anagrafica e ricordare all’ospite la scadenza automatica al check-out. Per gli ospiti Workation consegnare le credenziali Wi-Fi dedicate, mappa scrivanie tra i filari e numero diretto emergenze.',
+      },
+      {
+        heading: '3. Chiusura serale Questura, ROSS 1000 & Fatturazione',
+        roleFocus: 'Titolare & Reception',
+        content:
+          'Prima delle ore 22:00 verificare in Check-in Questura che tutti i nuovi arrivi abbiano superato la validazione 168 caratteri, esportare il file .txt e scaricare sempre la Ricevuta PDF ufficiale dal portale della Polizia di Stato (da conservare per 5 anni).',
+      },
+    ],
+    fallbackQuiz: [
+      {
+        question: 'Entro quante ore va trasmesso ad Alloggiati Web un soggiorno di 1 sola notte?',
+        options: ['Entro 6 ore dall’arrivo', 'Entro 72 ore', 'A fine mese con ROSS 1000'],
+        correctIndex: 0,
+        explanation:
+          'Per soggiorni fino a 24 ore (1 notte), l’Art. 109 TULPS impone la comunicazione entro 6 ore dall’arrivo.',
+      },
+      {
+        question: 'Per un "Familiare" (codice 18) il file 168 caratteri richiede gli estremi del documento?',
+        options: [
+          'Sì, sempre obbligatori',
+          'No, le posizioni 135-168 vanno lasciate vuote (34 spazi)',
+          'Solo se straniero',
+        ],
+        correctIndex: 1,
+        explanation:
+          'Solo Singolo (16), Capofamiglia (17) e Capogruppo (19) riportano il documento nel tracciato Alloggiati Web.',
+      },
+    ],
+  },
+  {
+    id: 'CRS-SALA',
+    topic: 'Accoglienza',
+    title: 'Servizio Sala Agrituristica, Abbinamenti Vini & Fidelity L.A.R.',
+    targetRoles: ['Cucina & Sala', 'Cantina & Sommelier'],
+    durationMinutes: 9,
+    summary:
+      'Standard di mise en place rurale, storytelling dei piatti a km zero, gestione comande al tavolo QR e fidelizzazione ospiti con Passaporto e Gift Card.',
+    keyPoints: [
+      'Raccontare al tavolo l’origine dei lotti (particella, socio fornitore DOP/IGP, storia aziendale).',
+      'Gestire priorità e varianti allergeni su comanda prima dell’uscita dalla cucina.',
+      'Proporre l’acquisto diretto in bottega e il cashback 5% sul Passaporto Fidelity L.A.R.',
+    ],
+    manualSections: [
+      {
+        heading: '1. Apertura Sala, Mise en Place & Verifica Menù QR',
+        roleFocus: 'Cucina & Sala',
+        content:
+          'Controllare pulizia tavoli, presenza QR Code leggibili e allineamento piatti del giorno tra cucina e Menù Digitale. Verificare disponibilità calici degustazione e bottiglie esposte in sala.',
+      },
+      {
+        heading: '2. Servizio Vino, Storytelling Territoriale & Regola Prevalenza',
+        roleFocus: 'Sala & Sommelier',
+        content:
+          'Presentare sempre la bottiglia mostrando etichetta e codice lotto tracciabile. Spiegare che almeno l’85% delle materie prime proviene dal fondo agricolo o dai soci emiliano-romagnoli L.A.R., rafforzando valore percepito ed educazione al consumo consapevole.',
+      },
+      {
+        heading: '3. Chiusura Conto, Ordini Bottega & Cashback Circolare',
+        roleFocus: 'Sala & Accoglienza',
+        content:
+          'Invitare gli ospiti a inquadrare il Passaporto Digitale per ordinare al tavolo olio, vino o confetture da portare a casa, spiegando l’accredito cashback valido in tutta la rete.',
+      },
+    ],
+    fallbackQuiz: [
+      {
+        question: 'Cosa deve fare il cameriere prima dell’inizio di ogni servizio?',
+        options: [
+          'Verificare che i piatti del giorno e gli allergeni sul Menù QR siano aggiornati con la cucina',
+          'Disattivare i filtri allergeni',
+          'Servire solo acqua minerale',
+        ],
+        correctIndex: 0,
+        explanation:
+          'L’allineamento cucina-sala garantisce conformità allergeni Reg. UE 1169/2011 ed evita errori in servizio.',
+      },
+      {
+        question: 'Come si valorizza il legame con il territorio durante la cena?',
+        options: [
+          'Nascondendo i fornitori',
+          'Raccontando lotti propri e prodotti DOP/IGP dei soci L.A.R.',
+          'Proponendo solo prodotti industriali',
+        ],
+        correctIndex: 1,
+        explanation:
+          'Lo storytelling autentico su lotti agricoli e scambi di rete aumenta le vendite in bottega e la soddisfazione.',
+      },
+    ],
+  },
+  {
+    id: 'CRS-CANT',
+    topic: 'Sicurezza',
+    title: 'Cantina Agrituristica: Sanificazione Vasche, Travasi & Degustazioni',
+    targetRoles: ['Cantina & Sommelier', 'Sicurezza & Emergenze'],
+    durationMinutes: 10,
+    summary:
+      'Protocollo tecnico di cantina per sanificazione acciaio/legno, controllo temperatura mosti, registrazione lotti e conduzione sicura delle visite guidate.',
+    keyPoints: [
+      'Rispettare dosaggi, risciacqui e schede di sicurezza dei detergenti alcalini/acidi per vasche.',
+      'Annotare sempre data travaso, codice lotto e solfitazione in Campagna & Cantina.',
+      'Limitare l’accesso alle zone produttive durante travasi attivi o movimentazione muletti.',
+    ],
+    manualSections: [
+      {
+        heading: '1. Lavaggio, Sanificazione & Verifica Residui (MOCA)',
+        roleFocus: 'Operatori Cantina',
+        content:
+          'Prima di riempire vasche inox, botti o imbottigliatrice eseguire ciclo alcalino/acido seguito da risciacquo con acqua potabile e verifica pH di controllo. Tenere archiviate le dichiarazioni MOCA di guarnizioni, tubi enologici e tappi.',
+      },
+      {
+        heading: '2. Tracciabilità Lotti Vino & Gestione Sottoprodotti (Vinacce/Fecce)',
+        roleFocus: 'Cantina & Sommelier',
+        content:
+          'Ogni massa trasferita riceve codice lotto univoco; vinacce e fecce vanno pesate e registrate nello scambio circolare (CER 02 07 01) per distilleria o compostaggio aziendale senza disperdere reflui in reti non autorizzate.',
+      },
+      {
+        heading: '3. Accoglienza Gruppi in Cantina & Barricaia',
+        roleFocus: 'Cantina & Sommelier',
+        content:
+          'Prima di accogliere gruppi di degustazione verificare assenza di pavimenti bagnati, cavi volanti o pompe in pressione e illustrare i punti di sosta sicuri.',
+      },
+    ],
+    fallbackQuiz: [
+      {
+        question: 'Cosa verificare al termine del lavaggio chimico di una vasca inox prima del riempimento?',
+        options: [
+          'Assenza di residui tramite risciacquo con acqua potabile e controllo pH',
+          'Lasciare residui alcalini per disinfettare il vino',
+          'Aprire la vasca senza risciacquo',
+        ],
+        correctIndex: 0,
+        explanation:
+          'Il risciacquo completo e il test pH evitano contaminazioni chimiche del vino.',
+      },
+      {
+        question: 'Dove vanno registrate le vinacce cedute a distilleria o compostaggio?',
+        options: [
+          'Nel bilancio Economia Circolare / Scambi Filiera con relativo codice CER',
+          'Da nessuna parte',
+          'Nel tracciato Questura',
+        ],
+        correctIndex: 0,
+        explanation:
+          'Il registro circolare documenta il recupero sottoprodotti e sostiene l’audit ISO 21401 e ISO 14001.',
+      },
+    ],
+  },
+  {
+    id: 'CRS-CASE',
+    topic: 'ISO',
+    title: 'Caseificio & Trasformazione: Lotti, Stagionatura & Autocontrollo',
+    targetRoles: ['Caseificio & Trasformazione', 'Cucina & Sala'],
+    durationMinutes: 10,
+    summary:
+      'Istruzioni operative per lavorazione latte, salamoia, stagionatura formaggi, confezionamento conserve e gestione del siero residuo.',
+    keyPoints: [
+      'Registrare pH, temperatura caldaia e lotto caglio/fermenti per ogni lavorazione.',
+      'Gestire il siero di caseificio come sottoprodotto tracciato in Economia Circolare.',
+      'Applicare etichetta lotto su ogni forma o vasetto prima dello stoccaggio o vendita.',
+    ],
+    manualSections: [
+      {
+        heading: '1. Ricevimento Latte, Pastorizzazione & Lotti Ingredienti',
+        roleFocus: 'Caseificio & Trasformazione',
+        content:
+          'Controllare temperatura latte in arrivo (≤ +6 °C), assenza corpi estranei e associare il lotto di mungitura a fermenti, caglio e sale. In caso di conserve vegetali verificare trattamento termico e controllo visivo del vuoto sui capsulati.',
+      },
+      {
+        heading: '2. Stagionatura, Igiene Assi & Prevenzione Contaminazioni',
+        roleFocus: 'Caseificio & Trasformazione',
+        content:
+          'Mantenere temperatura e umidità della cella di stagionatura nei parametri disciplinari, pulire regolarmente assi e spazzolatrici e separare l’abbigliamento da laboratorio dal resto dell’azienda agricola.',
+      },
+      {
+        heading: '3. Valorizzazione Siero & Tracciabilità ISO 22005',
+        roleFocus: 'Caseificio & Magazzino',
+        content:
+          'Ogni lotto confezionato viene caricato nel Passaporto Digitale. Il siero residuo destinato ad alimentazione suini o soci L.A.R. va registrato nei conferimenti circolari con quantità e destinazione.',
+      },
+    ],
+    fallbackQuiz: [
+      {
+        question: 'Perché ogni lavorazione casearia o di conserva deve riportare il lotto anche dei coadiuvanti (caglio/sale/vasetti)?',
+        options: [
+          'Per garantire rintracciabilità completa a monte e a valle (ISO 22005)',
+          'Solo per estetica etichetta',
+          'Non serve se il latte è proprio',
+        ],
+        correctIndex: 0,
+        explanation:
+          'La tracciabilità ISO 22005 richiede di risalire a tutti i lotti di ingredienti e imballaggi MOCA in caso di richiamo.',
+      },
+      {
+        question: 'Come va gestito il vestiario dello staff che entra in caseificio?',
+        options: [
+          'Camice, cuffia e calzature dedicati esclusivamente al locale di trasformazione',
+          'Stessi stivali usati in stalla o in vigna',
+          'Senza copricapo',
+        ],
+        correctIndex: 0,
+        explanation:
+          'La separazione dell’abbigliamento previene contaminazioni microbiologiche crociate.',
+      },
+    ],
+  },
+  {
+    id: 'CRS-HOUS',
+    topic: 'ISO',
+    title: 'Housekeeping, Sanificazione Camere/Workation & Economia Circolare',
+    targetRoles: ['Housekeeping & Camere', 'Accoglienza & Reception'],
+    durationMinutes: 8,
+    summary:
+      'Checklist pulizia e igiene camere, controllo dotazioni Workation (router, multiprese, scrivanie), cambio biancheria eco-sostenibile e segnalazione guasti.',
+    keyPoints: [
+      'Arieggiare 20 minuti e sanificare punti ad alto contatto (maniglie, tastiere smart-lock, interruttori).',
+      'Verificare funzionamento scrivania Workation, luce lettura e segnale Wi-Fi prima di ogni arrivo.',
+      'Segnalare subito eventuali perdite idriche o guasti in Mezzi & Manutenzioni.',
+    ],
+    manualSections: [
+      {
+        heading: '1. Sequenza Sanificazione Camera & Punti High-Touch',
+        roleFocus: 'Housekeeping & Camere',
+        content:
+          'Procedere sempre dall’alto verso il basso e dalla zona pulita (camera) al bagno con panni codificati per colore. Igienizzare pomelli, telecomandi, rubinetteria e tastierino della serratura Smart Lock al termine del riassetto.',
+      },
+      {
+        heading: '2. Controllo Dotazioni Workation & Sostenibilità ISO 21401',
+        roleFocus: 'Housekeeping & Camere',
+        content:
+          'Assicurarsi che nella camera Workation siano presenti seduta ergonomica, presa multipla USB, foglio info Wi-Fi e caraffa acqua filtrata. Ridurre il monouso adottando dispenser ricaricabili certificati Ecolabel e raccolta differenziata a 4 frazioni in camera.',
+      },
+      {
+        heading: '3. Segnalazione Danni, Oggetti Smarriti & Prevenzione Sprechi',
+        roleFocus: 'Housekeeping & Accoglienza',
+        content:
+          'Spegnere climatizzatori o luci al termine delle pulizie, controllare eventuali gocciolamenti dei rubinetti e registrare subito qualsiasi anomalia su Campagna & Manutenzioni.',
+      },
+    ],
+    fallbackQuiz: [
+      {
+        question: 'Quale controllo specifico va fatto in una camera Workation durante il riassetto?',
+        options: [
+          'Scrivania libera e pulita, prese elettriche attive e verifica presenza info Wi-Fi',
+          'Spegnere il router del piano',
+          'Rimuovere tutte le prese di corrente',
+        ],
+        correctIndex: 0,
+        explanation:
+          'Gli ospiti Workation fanno affidamento immediato su alimentazione elettrica, illuminazione e connettività.',
+      },
+      {
+        question: 'Come si riduce la plastica monouso in camera secondo ISO 21401?',
+        options: [
+          'Usando dispenser ricaricabili certificati e raccolta differenziata dedicata',
+          'Eliminando i cestini',
+          'Fornendo doppi flaconi monodose ogni giorno',
+        ],
+        correctIndex: 0,
+        explanation:
+          'I dispenser ricaricabili riducono drasticamente i rifiuti plastici mantenendo elevata igiene.',
+      },
+    ],
+  },
+  {
+    id: 'CRS-CAMP',
+    topic: 'Sicurezza',
+    title: 'Campagna, Trattori, DPI, Fitofarmaci & Manutenzione Mezzi (D.Lgs. 81/08)',
+    targetRoles: ['Campagna & Manutenzione', 'Sicurezza & Emergenze'],
+    durationMinutes: 12,
+    summary:
+      'Regole obbligatorie di sicurezza per guida trattori con arco ROPS, uso DPI, patentino fitosanitario, registro trattamenti e manutenzione programmata impianti.',
+    keyPoints: [
+      'Cintura di sicurezza allacciata e arco ROPS sollevato su ogni trattore in movimento.',
+      'Accesso al locale fitofarmaci consentito solo a personale con patentino abilitato e DPI adeguati.',
+      'Ogni tagliando, revisione estintori o guasto va inserito in Mezzi & Manutenzioni (sincronizzato sul calendario).',
+    ],
+    manualSections: [
+      {
+        heading: '1. Guida Sicura Trattori, Carrelli Elevatori & Macchine Agricole',
+        roleFocus: 'Campagna & Manutenzione',
+        content:
+          'Prima dell’avviamento controllare pressione pneumatici, protezioni cardano (albero presa di forza), luci di ingombro e cintura allacciata. È vietato trasportare passeggeri su parafanghi o rimorchi e operare in pendenza senza zavorre adeguate.',
+      },
+      {
+        heading: '2. Gestione Fitofarmaci, Fasce Tampone & Registro Trattamenti',
+        roleFocus: 'Campagna & Manutenzione',
+        content:
+          'Conservare i prodotti fitosanitari esclusivamente in armadio o locale chiuso a chiave, ventilato e con bacino di contenimento. Non trattare in presenza di vento forte o vicino a ospiti/sentieri e registrare prodotto, dose e giorni di carenza sul Quaderno di Campagna.',
+      },
+      {
+        heading: '3. Manutenzione Mezzi & Scadenzario Impianti',
+        roleFocus: 'Campagna & Titolare',
+        content:
+          'Inserire nella pagina Mezzi & Manutenzioni tutte le scadenze di revisione trattori, verifica messa a terra impianti fotovoltaici e controllo semestrale estintori: la piattaforma popola automaticamente il calendario condiviso.',
+      },
+    ],
+    fallbackQuiz: [
+      {
+        question: 'Quale protezione è obbligatoria sul trattore durante la lavorazione tra i filari in collina?',
+        options: [
+          'Arco di protezione ROPS sollevato e cintura di sicurezza allacciata',
+          'Solo il clacson',
+          'Arco abbattuto per comodità',
+        ],
+        correctIndex: 0,
+        explanation:
+          'La combinazione ROPS + cintura previene lo schiacciamento in caso di ribaltamento.',
+      },
+      {
+        question: 'Dove confluiscono le nuove scadenze inserite nella pagina Mezzi & Manutenzioni?',
+        options: [
+          'Anche nel calendario di Campagna & Cantina per tutto lo staff operativo',
+          'Solo su un file locale isolato',
+          'Sul Menù Digitale QR',
+        ],
+        correctIndex: 0,
+        explanation:
+          'La sincronizzazione automatica tra Mezzi & Manutenzioni e calendario Campagna evita dimenticanze.',
+      },
+    ],
+  },
+  {
+    id: 'CRS-CICL',
+    topic: 'Accoglienza',
+    title: 'Hub Cicloturismo: Colonnine E-Bike, Kit Riparazione & Navetta Bagagli',
+    targetRoles: ['Cicloturismo & E-Bike Hub', 'Accoglienza & Reception', 'Campagna & Manutenzione'],
+    durationMinutes: 7,
+    summary:
+      'Procedure di assistenza al cicloturista sulla Ciclovia del Sole: sicurezza ricarica batterie al litio, ciclofficina base, lavaggio bici e consegna bagagli inter-podere.',
+    keyPoints: [
+      'Verificare integrità prese di ricarica, estintore dedicato e videosorveglianza della bike-room.',
+      'Controllare etichetta ospite e struttura di destinazione prima di consegnare i bagagli al corriere di rete.',
+      'Tenere sempre pronti camera d’aria, pompa con manometro, lubrificante e borracce acqua potabile.',
+    ],
+    manualSections: [
+      {
+        heading: '1. Sicurezza Ricarica E-Bike & Custodia in Bike-Room',
+        roleFocus: 'Cicloturismo & Manutenzione',
+        content:
+          'Le batterie e-bike vanno ricaricate in area ventilata, asciutta e lontana da materiali infiammabili, utilizzando esclusivamente prese protette da interruttore magnetotermico differenziale e con rilevatore fumo attivo.',
+      },
+      {
+        heading: '2. Kit Riparazione & Assistenza Rapida Cicloturisti',
+        roleFocus: 'Cicloturismo & Reception',
+        content:
+          'Controllare settimanalmente la presenza nel corner ciclofficina di pompa a colonna, set brugole, levagomme, pezze e sgrassatore biodegradabile. Offrire ai ciclisti la mappa GPX/Quantum aggiornata tra i poderi della rete.',
+      },
+      {
+        heading: '3. Protocollo Trasporto Bagagli Inter-Agriturismo',
+        roleFocus: 'Accoglienza & Reception',
+        content:
+          'Etichettare ogni bagaglio con nome ospite, struttura di partenza, struttura L.A.R. di arrivo e codice prenotazione. Registrare la presa in carico prima delle ore 09:30 per garantire la consegna entro il check-in pomeridiano.',
+      },
+    ],
+    fallbackQuiz: [
+      {
+        question: 'Dove devono essere ricaricate le batterie e-bike in agriturismo?',
+        options: [
+          'In area dedicata ventilata e protetta da differenziale e rilevazione fumo',
+          'Accanto a bombole gas o fieno',
+          'All’aperto sotto la pioggia con prolunghe non protette',
+        ],
+        correctIndex: 0,
+        explanation:
+          'La ricarica sicura riduce il rischio incendio delle batterie al litio.',
+      },
+      {
+        question: 'Cosa verificare al ritiro dei bagagli per il transfer tra due agriturismi L.A.R.?',
+        options: [
+          'Etichetta leggibile con nome ospite, partenza, destinazione e stato aggiornato in app',
+          'Consegnare senza registrare il numero colli',
+          'Lasciare i bagagli incustoditi fuori dal cancello',
+        ],
+        correctIndex: 0,
+        explanation:
+          'La tracciabilità dei colli evita smarrimenti lungo le tappe cicloturistiche.',
+      },
+    ],
+  },
+  {
+    id: 'CRS-EMER',
+    topic: 'Sicurezza',
+    title: 'Squadra Emergenze: Antincendio, Primo Soccorso, Allergeni Gravi & Blackout',
+    targetRoles: ['Sicurezza & Emergenze', 'Tutto lo Staff', 'Titolare Agriturismo'],
+    durationMinutes: 10,
+    summary:
+      'Addestramento pratico alla gestione delle emergenze in agriturismo tramite la Modalità Emergenza di piattaforma: evacuazione, shock anafilattico, guasti e allerte meteo.',
+    keyPoints: [
+      'Conoscere l’ubicazione di cassetta Primo Soccorso, estintori, quadro elettrico generale e valvola gas.',
+      'In caso di reazione allergica grave chiamare subito il 112/118 mantenendo l’elenco ingredienti usato.',
+      'Spuntare in tempo reale i passaggi nella Modalità Emergenza per tracciare l’audit di intervento.',
+    ],
+    manualSections: [
+      {
+        heading: '1. Incendio, Fumo, Vie di Esodo & Punto di Raccolta',
+        roleFocus: 'Addetti Antincendio & Tutto lo Staff',
+        content:
+          'Al segnale di allarme interrompere erogazione gas/corrente dalle valvole di intercettazione esterne, guidare gli ospiti al punto di raccolta nel piazzale agricolo seguendo la segnaletica verde e verificare la lista presenze giornaliera camere/tavoli.',
+      },
+      {
+        heading: '2. Primo Soccorso, Infortunio Agricolo & Crisi Allergica',
+        roleFocus: 'Addetti Primo Soccorso',
+        content:
+          'Non spostare un infortunato in campo in caso di sospetto trauma vertebrale; chiamare il 118 fornendo le coordinate GPS dell’azienda. Per reazioni allergiche acute contattare il 118 indicando con precisione l’alimento somministrato.',
+      },
+      {
+        heading: '3. Uso della Modalità Emergenza L.A.R. e Ripristino Servizi',
+        roleFocus: 'Titolare & Staff',
+        content:
+          'Aprire la Modalità Emergenza nella barra superiore per seguire gli 8 protocolli guidati (Blackout HACCP, Evacuazione Ospiti, Allerta ARPAE, Cyber NIS2, Incendio, Allergene/Tossinfezione, Infortunio Agricolo, Guasto Idrico/Gas) e registrare l’avvenuta messa in sicurezza.',
+      },
+    ],
+    fallbackQuiz: [
+      {
+        question: 'Qual è la prima azione davanti a un principio di incendio in cucina o locale tecnico?',
+        options: [
+          'Mettere in sicurezza le persone, chiudere le valvole gas/corrente se sicuro e attivare il protocollo emergenza',
+          'Ignorare il fumo fino a fine servizio',
+          'Usare acqua su olio bollente o quadri elettrici in tensione',
+        ],
+        correctIndex: 0,
+        explanation:
+          'Mai usare acqua su olio o impianti elettrici sotto tensione; priorità assoluta a evacuazione, intercettazione utenze ed estintori idonei.',
+      },
+      {
+        question: 'Cosa è utile fornire al 118 in caso di emergenza medica in un podere rurale?',
+        options: [
+          'Coordinate GPS precise, accesso carrabile e scheda piatto/sostanza coinvolta',
+          'Solo il nome di battesimo del titolare',
+          'Attendere che l’ambulanza cerchi i sentieri da sola',
+        ],
+        correctIndex: 0,
+        explanation:
+          'Le coordinate GPS e le indicazioni sul cancello aziendale riducono i tempi di soccorso nelle zone collinari.',
       },
     ],
   },
@@ -1693,6 +2158,120 @@ export const INITIAL_ISO_CHECKLIST: IsoChecklistItem[] = [
     requirement:
       'Valutazione rischi climatici (grandine/siccità) e registrazione scadenze mezzi/impianti nel calendario aziendale',
     evidenceHint: 'Report Meteo ARPAE & Registro scadenze Mezzi e Manutenzioni.',
+    status: 'conforme',
+  },
+  {
+    id: 'CHK-14001-1',
+    standard: 'ISO_14001',
+    clause: '§ 6.1.2 · Aspetti Ambientali & Risorse Idriche',
+    requirement:
+      'Mappatura impatti ambientali significativi (prelievi idrici pozzo/rete, reflui di cantina e caseificio, irrigazione a goccia) e riduzione spreco d’acqua',
+    evidenceHint: 'Registro consumi idrici Smart Energy, autorizzazione scarichi o vasche decantazione.',
+    status: 'conforme',
+    linkedToCircularEconomy: true,
+  },
+  {
+    id: 'CHK-14001-2',
+    standard: 'ISO_14001',
+    clause: '§ 8.1 · Gestione Rifiuti CER, Fitofarmaci & Oli Esausti',
+    requirement:
+      'Deposito temporaneo rifiuti ordinato per codice CER (oli 20 01 25, imballi fitofarmaci bonificati, vetro) con formulari FIR e conferimenti tracciati',
+    evidenceHint: 'Modulo Economia Circolare L.A.R. e archivio formulari FIR / ricevute smaltitore.',
+    status: 'conforme',
+    linkedToCircularEconomy: true,
+  },
+  {
+    id: 'CHK-14001-3',
+    standard: 'ISO_14001',
+    clause: '§ 6.2 · Obiettivi Energetici & Decarbonizzazione',
+    requirement:
+      'Monitoraggio mensile kWh/Smc in Smart Energy, quota autoconsumo fotovoltaico o CER e spegnimento automatico carichi in camere non occupate',
+    evidenceHint: 'Storico letture Smart Energy e programma interventi efficienza.',
+    status: 'parziale',
+    notes: 'Completare la lettura contatori gas e acqua degli ultimi 3 mesi.',
+  },
+  {
+    id: 'CHK-14001-4',
+    standard: 'ISO_14001',
+    clause: '§ 8.2 · Preparazione & Risposta Emergenze Ambientali',
+    requirement:
+      'Presenza kit anti-sversamento (assorbenti granulari) vicino a cisterne gasolio agricolo, olio e cantina con prova pratica annuale staff',
+    evidenceHint: 'Verbale prova emergenza sversamenti e scheda sicurezza (SDS) prodotti.',
+    status: 'conforme',
+  },
+  {
+    id: 'CHK-22005-1',
+    standard: 'ISO_22005',
+    clause: '§ 4.3 · Confini Filiera & Prevalenza Agrituristica',
+    requirement:
+      'Definizione chiara della profondità di rintracciabilità (dalla particella catastale / vigneto / allevamento fino al piatto o bottiglia in vendita)',
+    evidenceHint: 'Schede Passaporto Digitale L.A.R. e Registro Prevalenza L.R. 4/2009.',
+    status: 'conforme',
+    linkedToCircularEconomy: true,
+  },
+  {
+    id: 'CHK-22005-2',
+    standard: 'ISO_22005',
+    clause: '§ 5.2 · Identificazione Univoca Lotti Campo-Tavola',
+    requirement:
+      'Assegnazione sistematica codice lotto a ogni raccolta, travaso, caseificazione e fornitura in ingresso, evitando mescolanze non documentate',
+    evidenceHint: 'Registri Campagna & Cantina + etichette lotti esposte sui prodotti.',
+    status: 'conforme',
+  },
+  {
+    id: 'CHK-22005-3',
+    standard: 'ISO_22005',
+    clause: '§ 5.3 · Documentazione Scambi Rete L.A.R. & Fornitori',
+    requirement:
+      'Ogni scambio tra agriturismi (DDT / nota di carico) riporta quantità esatta, origine, certificazioni DOP/IGP/BIO e lotto del produttore',
+    evidenceHint: 'Storico Scambi Filiera Corta ed Eccedenze con riferimenti lotto.',
+    status: 'conforme',
+  },
+  {
+    id: 'CHK-22005-4',
+    standard: 'ISO_22005',
+    clause: '§ 6.4 · Test Periodico Mock-Recall (Simulazione Ritiro 4h)',
+    requirement:
+      'Esecuzione almeno annuale di una prova cronometrata di ricostruzione filiera (da lotto venduto a materie prime/imballi MOCA entro 4 ore)',
+    evidenceHint: 'Report annuale prova di richiamo simulato con tempi e scostamenti.',
+    status: 'parziale',
+    notes: 'Pianificare simulazione annuale su lotto vino imbottigliato e miele.',
+  },
+  {
+    id: 'CHK-45001-1',
+    standard: 'ISO_45001',
+    clause: '§ 6.1 · DVR Agriturismo & Rischi Mezzi / Cantina (D.Lgs. 81/08)',
+    requirement:
+      'Valutazione aggiornata rischi specifici agricoli e ricettivi: ribaltamento trattori (ROPS/cinture), CO₂ in cantina, ustioni cucina e carichi manuali',
+    evidenceHint: 'DVR firmato con data certa, registri Campagna e scadenzario Mezzi & Manutenzioni.',
+    status: 'conforme',
+  },
+  {
+    id: 'CHK-45001-2',
+    standard: 'ISO_45001',
+    clause: '§ 7.2 · Formazione, Patentini & Consegna DPI Staff',
+    requirement:
+      'Verifica attestati formazione sicurezza (rischio medio/alto agricoltura), patentino trattori/fitofarmaci e verbale consegna DPI (scarpe, guanti, maschere)',
+    evidenceHint: 'Completamenti Academy Interna (Sicurezza/Campagna/Emergenze) e moduli firma DPI.',
+    status: 'parziale',
+    notes: 'Rinnovare modulo sicurezza per i collaboratori stagionali della vendemmia.',
+  },
+  {
+    id: 'CHK-45001-3',
+    standard: 'ISO_45001',
+    clause: '§ 8.1 · Sorveglianza Sanitaria, Stagionali & Manutenzione Impianti',
+    requirement:
+      'Idoneità sanitaria del personale esposto a rischi specifici e rispetto scadenze verifiche periodiche elettriche/messa a terra e attrezzature',
+    evidenceHint: 'Scadenzario visite medico competente e calendario Mezzi & Manutenzioni.',
+    status: 'conforme',
+  },
+  {
+    id: 'CHK-45001-4',
+    standard: 'ISO_45001',
+    clause: '§ 8.2 · Squadre Antincendio, Primo Soccorso & Cassetta Emergenze',
+    requirement:
+      'Designazione addetti antincendio/primo soccorso presenti in turno, estintori revisionati semestralmente, cassetta medica completa e prove di evacuazione',
+    evidenceHint: 'Nomine addetti, cartellini estintori e log Modalità Emergenza L.A.R.',
     status: 'conforme',
   },
 ];

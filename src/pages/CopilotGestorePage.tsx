@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  CalendarPlus,
   Check,
   Copy,
   FileText,
@@ -11,6 +12,7 @@ import {
   Trash2,
   TrendingUp,
   Upload,
+  X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { AISupervisionPanel } from '../components/ai/AISupervisionPanel';
@@ -19,6 +21,7 @@ import { callAI, type SupportedLang } from '../services/aiService';
 import type {
   CopilotDocTopicType,
   DynamicPricingSuggestion,
+  FarmEvent,
   GuestReview,
 } from '../types/lar';
 
@@ -45,8 +48,16 @@ function isProbablyItalian(text: string): boolean {
 }
 
 export const CopilotGestorePage: React.FC = () => {
-  const { activeProfile, appState, isOnline, saveReviewReply, addCopilotDoc, deleteCopilotDoc } =
-    useLar();
+  const {
+    activeProfile,
+    ownedStructures,
+    appState,
+    isOnline,
+    saveReviewReply,
+    addCopilotDoc,
+    deleteCopilotDoc,
+    addFarmEvent,
+  } = useLar();
   const canSeeFinancialPricing = activeProfile.role !== 'staff';
 
   const [activeTab, setActiveTab] = useState<'recensioni' | 'marketing' | 'pricing'>('recensioni');
@@ -65,6 +76,15 @@ export const CopilotGestorePage: React.FC = () => {
   const [docContent, setDocContent] = useState<string>('');
   const [docFileName, setDocFileName] = useState<string | null>(null);
   const [docNotice, setDocNotice] = useState<string | null>(null);
+
+  // Creazione rapida Evento direttamente da AI Copilot Gestore
+  const [showNewEventForm, setShowNewEventForm] = useState(false);
+  const [newEventTitle, setNewEventTitle] = useState('');
+  const [newEventDateLabel, setNewEventDateLabel] = useState('Domenica 21 Dic · 16:00');
+  const [newEventCategory, setNewEventCategory] =
+    useState<FarmEvent['category']>('Degustazione');
+  const [newEventSeats, setNewEventSeats] = useState(14);
+  const [newEventPrice, setNewEventPrice] = useState(28);
 
   // Tab 2: Social & Newsletter
   const [channel, setChannel] = useState<'social' | 'newsletter'>('social');
@@ -90,36 +110,50 @@ export const CopilotGestorePage: React.FC = () => {
   const [conciergeTestNotice, setConciergeTestNotice] = useState<string | null>(null);
   const [loadingConciergeTest, setLoadingConciergeTest] = useState(false);
 
-  const isMemberLocked = activeProfile.role === 'member' && Boolean(activeProfile.structureId);
+  const structureOptions = useMemo(
+    () =>
+      activeProfile.role === 'member' && ownedStructures.length > 0
+        ? ownedStructures
+        : appState.agriturismi,
+    [activeProfile.role, appState.agriturismi, ownedStructures]
+  );
+  const isMemberLockedSingle = activeProfile.role === 'member' && structureOptions.length <= 1;
   const [selectedStructureId, setSelectedStructureId] = useState<string>(
-    activeProfile.structureId ?? appState.agriturismi[0]?.id ?? ''
+    structureOptions[0]?.id ?? activeProfile.structureId ?? appState.agriturismi[0]?.id ?? ''
   );
 
   useEffect(() => {
-    const nextId = activeProfile.structureId ?? appState.agriturismi[0]?.id ?? '';
-    if (nextId) {
-      setSelectedStructureId(nextId);
+    const valid = structureOptions.some((s) => s.id === selectedStructureId);
+    if (!valid) {
+      const nextId =
+        structureOptions[0]?.id ?? activeProfile.structureId ?? appState.agriturismi[0]?.id ?? '';
+      if (nextId) {
+        setSelectedStructureId(nextId);
+      }
     }
-  }, [activeProfile.structureId, appState.agriturismi]);
+  }, [activeProfile.structureId, appState.agriturismi, selectedStructureId, structureOptions]);
 
   const myStructure =
-    appState.agriturismi.find((a) => a.id === selectedStructureId) ?? appState.agriturismi[0];
+    structureOptions.find((a) => a.id === selectedStructureId) ??
+    appState.agriturismi.find((a) => a.id === selectedStructureId) ??
+    appState.agriturismi[0];
 
   useEffect(() => {
     if (docTopicType === 'agriturismo' && myStructure?.name) {
       setDocTargetName(myStructure.name);
+      setShowNewEventForm(false);
     }
   }, [docTopicType, myStructure?.name]);
 
   const targetOptions = useMemo(() => {
     if (docTopicType === 'agriturismo') {
-      if (isMemberLocked && myStructure?.name) {
-        return [myStructure.name];
+      if (activeProfile.role === 'member' && structureOptions.length > 0) {
+        return structureOptions.map((a) => a.name);
       }
       return appState.agriturismi.map((a) => a.name);
     }
     return appState.farmEvents.map((e) => e.title);
-  }, [appState.agriturismi, appState.farmEvents, docTopicType, isMemberLocked, myStructure?.name]);
+  }, [activeProfile.role, appState.agriturismi, appState.farmEvents, docTopicType, structureOptions]);
 
   const docsContextSummary = useMemo(() => {
     if (appState.copilotDocs.length === 0) return 'Nessun documento aggiuntivo caricato.';
@@ -162,6 +196,25 @@ export const CopilotGestorePage: React.FC = () => {
     setDocTitle('');
     setDocContent('');
     setDocFileName(null);
+  };
+
+  const handleCreateInlineEvent = () => {
+    if (!newEventTitle.trim() || !myStructure) return;
+    const created = addFarmEvent({
+      agriturismoId: myStructure.id,
+      title: newEventTitle.trim(),
+      dateLabel: newEventDateLabel.trim() || 'Prossimo weekend',
+      category: newEventCategory,
+      seatsLeft: Math.max(1, Number(newEventSeats) || 12),
+      priceEur: Math.max(0, Number(newEventPrice) || 25),
+    });
+    setDocTopicType('evento');
+    setDocTargetName(created.title);
+    setShowNewEventForm(false);
+    setNewEventTitle('');
+    setDocNotice(
+      `Evento "${created.title}" creato per ${myStructure.name} e già selezionato qui sopra: inserisci ora il contenuto informativo che l'AI userà con gli ospiti.`
+    );
   };
 
   const handleGenerateReviewReply = async (review: GuestReview) => {
@@ -331,10 +384,10 @@ Documenti di riferimento caricati in archivio:\n${docsContextSummary}`,
             aria-label="Seleziona struttura attiva"
             value={myStructure.id}
             onChange={(e) => setSelectedStructureId(e.target.value)}
-            disabled={isMemberLocked}
+            disabled={isMemberLockedSingle}
             className="rounded-xl border border-[#e4dfd5] bg-white px-3 py-2 text-xs font-medium text-[#1f261e] disabled:opacity-75"
           >
-            {appState.agriturismi.map((a) => (
+            {structureOptions.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name} ({a.province})
               </option>
@@ -434,12 +487,33 @@ Documenti di riferimento caricati in archivio:\n${docsContextSummary}`,
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#1f261e]">
-                  {docTopicType === 'agriturismo' ? 'Struttura di destinazione' : 'Seleziona Evento'}
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-[#1f261e]">
+                    {docTopicType === 'agriturismo' ? 'Struttura di destinazione' : 'Seleziona Evento'}
+                  </label>
+                  {docTopicType === 'evento' && (
+                    <button
+                      type="button"
+                      onClick={() => setShowNewEventForm((prev) => !prev)}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#b85d3b] hover:underline"
+                    >
+                      {showNewEventForm ? (
+                        <>
+                          <X className="h-3 w-3" />
+                          Chiudi
+                        </>
+                      ) : (
+                        <>
+                          <CalendarPlus className="h-3 w-3" />
+                          Crea nuovo evento
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
                 <select
                   value={docTargetName}
-                  disabled={isMemberLocked && docTopicType === 'agriturismo'}
+                  disabled={isMemberLockedSingle && docTopicType === 'agriturismo'}
                   onChange={(e) => setDocTargetName(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-1.5 text-xs disabled:opacity-75"
                 >
@@ -449,8 +523,88 @@ Documenti di riferimento caricati in archivio:\n${docsContextSummary}`,
                     </option>
                   ))}
                 </select>
+                {docTopicType === 'evento' && (
+                  <p className="mt-1 text-[11px] text-[#596157]">
+                    Gli eventi si creano anche in{' '}
+                    <Link to="/esperienze-ciclo" className="font-medium text-[#2e5a27] underline">
+                      Esperienze &amp; Cicloturismo
+                    </Link>
+                    .
+                  </p>
+                )}
               </div>
             </div>
+
+            {docTopicType === 'evento' && showNewEventForm && (
+              <div className="rounded-xl border border-[#b85d3b]/35 bg-[#f9efe9]/70 p-3.5 space-y-2.5">
+                <p className="text-xs font-semibold text-[#94482c]">
+                  Nuovo Evento per {myStructure.name}
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <input
+                    type="text"
+                    placeholder="Titolo nuovo evento *"
+                    value={newEventTitle}
+                    onChange={(e) => setNewEventTitle(e.target.value)}
+                    className="rounded-lg border border-[#e4dfd5] bg-white px-2.5 py-1.5 text-xs"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Data e orario (es. Sab 27 Dic · 17:00)"
+                    value={newEventDateLabel}
+                    onChange={(e) => setNewEventDateLabel(e.target.value)}
+                    className="rounded-lg border border-[#e4dfd5] bg-white px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <select
+                    aria-label="Categoria nuovo evento"
+                    value={newEventCategory}
+                    onChange={(e) => setNewEventCategory(e.target.value as FarmEvent['category'])}
+                    className="rounded-lg border border-[#e4dfd5] bg-white px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="Degustazione">Degustazione</option>
+                    <option value="Fattoria Didattica">Fattoria Didattica</option>
+                    <option value="Raccolta Stagionale">Raccolta Stagionale</option>
+                  </select>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    title="Posti disponibili"
+                    value={newEventSeats}
+                    onChange={(e) => setNewEventSeats(Number(e.target.value))}
+                    className="rounded-lg border border-[#e4dfd5] bg-white px-2.5 py-1.5 text-xs tabular-nums"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    max={500}
+                    title="Prezzo a persona €"
+                    value={newEventPrice}
+                    onChange={(e) => setNewEventPrice(Number(e.target.value))}
+                    className="rounded-lg border border-[#e4dfd5] bg-white px-2.5 py-1.5 text-xs tabular-nums"
+                  />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowNewEventForm(false)}
+                    className="rounded-lg border border-[#e4dfd5] bg-white px-3 py-1.5 text-xs text-[#596157]"
+                  >
+                    Annulla
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!newEventTitle.trim()}
+                    onClick={handleCreateInlineEvent}
+                    className="rounded-lg bg-[#b85d3b] px-3.5 py-1.5 text-xs font-medium text-[#faf8f5] hover:bg-[#94482c] disabled:opacity-45"
+                  >
+                    Crea e seleziona evento
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>

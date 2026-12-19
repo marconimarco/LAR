@@ -2,6 +2,7 @@ import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   EmailAuthProvider,
   TotpMultiFactorGenerator,
+  createUserWithEmailAndPassword,
   getAuth,
   getMultiFactorResolver,
   multiFactor,
@@ -9,6 +10,7 @@ import {
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
+  updateProfile,
   type Auth,
   type MultiFactorResolver,
   type TotpSecret,
@@ -71,6 +73,7 @@ if (resolvedConfig) {
 export {
   EmailAuthProvider,
   TotpMultiFactorGenerator,
+  createUserWithEmailAndPassword,
   firebaseApp,
   firebaseAuth,
   getMultiFactorResolver,
@@ -79,6 +82,7 @@ export {
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
+  updateProfile,
   type MultiFactorResolver,
   type TotpSecret,
   type User,

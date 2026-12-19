@@ -4,6 +4,7 @@ import type { UserRole } from '../types/lar.ts';
 import { isDatabaseConfigured } from './db.ts';
 import { adminAuth } from './firebaseAdmin.ts';
 import { findUserByFirebaseUid, upsertUserFromAuth } from './repositories/users.ts';
+import { listOwnedStructureIdentifiers } from './repositories/structures.ts';
 
 export interface AuthenticatedPrincipal {
   firebaseUid: string;
@@ -11,6 +12,7 @@ export interface AuthenticatedPrincipal {
   email: string;
   role: UserRole;
   structureId: string | null;
+  structureIds: string[];
   twoFactorEnabled: boolean;
   decodedToken: DecodedIdToken;
 }
@@ -21,14 +23,23 @@ export interface AuthRequest extends Request {
 
 const VALID_ROLES = new Set<UserRole>(['admin', 'member', 'staff', 'guest']);
 
+const EXACT_SEED_ROLE_MAP = new Map<string, UserRole>([
+  ['elena.barbieri@lar-rete.it', 'admin'],
+  ['giulia.ferri@lar-rete.it', 'staff'],
+  ['marco.bellini@poderesangiorgio.it', 'member'],
+]);
+
 function resolveDefaultRoleFromEmail(email: string): UserRole {
-  const lower = email.toLowerCase();
-  if (lower.includes('admin') || lower.includes('barbieri')) return 'admin';
-  if (lower.includes('staff') || lower.includes('ferri')) return 'staff';
-  if (lower.includes('member') || lower.includes('bellini') || lower.includes('podere')) {
-    return 'member';
+  const lower = email.trim().toLowerCase();
+  if (!lower) return 'guest';
+  const envAdmins = (process.env.LAR_ADMIN_EMAILS ?? '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  if (envAdmins.includes(lower)) {
+    return 'admin';
   }
-  return 'guest';
+  return EXACT_SEED_ROLE_MAP.get(lower) ?? 'guest';
 }
 
 export async function requireFirebaseAuth(
@@ -66,6 +77,7 @@ export async function requireFirebaseAuth(
     let dbUserId: string | null = null;
     let role: UserRole = resolveDefaultRoleFromEmail(email);
     let structureId: string | null = null;
+    let structureIds: string[] = [];
     let twoFactorEnabled = mfaSignInSecondFactor;
 
     if (isDatabaseConfigured()) {
@@ -89,6 +101,10 @@ export async function requireFirebaseAuth(
           structureId = created.structure_id;
           twoFactorEnabled = created.two_factor_enabled;
         }
+        structureIds = await listOwnedStructureIdentifiers(dbUserId, structureId);
+        if (!structureId && structureIds.length > 0) {
+          structureId = structureIds.find((id) => /^[0-9a-f-]{36}$/i.test(id)) ?? null;
+        }
       } catch (dbError) {
         console.warn('Sync profilo utente su PostgreSQL non disponibile:', dbError);
       }
@@ -100,6 +116,7 @@ export async function requireFirebaseAuth(
       email,
       role,
       structureId,
+      structureIds,
       twoFactorEnabled,
       decodedToken: decoded,
     };

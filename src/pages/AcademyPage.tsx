@@ -22,10 +22,34 @@ export const AcademyPage: React.FC = () => {
     [appState.customAcademyCourses]
   );
 
+  const roleOptions = useMemo(() => {
+    const roles = new Set<string>();
+    allCourses.forEach((course) => {
+      (course.targetRoles ?? []).forEach((role) => roles.add(role));
+    });
+    return ['ALL', ...Array.from(roles)];
+  }, [allCourses]);
+
+  const [selectedRoleFilter, setSelectedRoleFilter] = useState<string>('ALL');
+
+  const filteredCourses = useMemo(() => {
+    if (selectedRoleFilter === 'ALL') return allCourses;
+    return allCourses.filter(
+      (c) =>
+        (c.targetRoles ?? []).includes(selectedRoleFilter) ||
+        (c.manualSections ?? []).some((s) =>
+          s.roleFocus.toLowerCase().includes(selectedRoleFilter.toLowerCase())
+        )
+    );
+  }, [allCourses, selectedRoleFilter]);
+
   const [selectedCourseId, setSelectedCourseId] = useState<string>(allCourses[0]?.id ?? 'CRS-ACC');
   const selectedCourse = useMemo(
-    () => allCourses.find((c) => c.id === selectedCourseId) ?? allCourses[0],
-    [allCourses, selectedCourseId]
+    () =>
+      filteredCourses.find((c) => c.id === selectedCourseId) ??
+      filteredCourses[0] ??
+      allCourses[0],
+    [filteredCourses, allCourses, selectedCourseId]
   );
 
   const [quizQuestions, setQuizQuestions] = useState<AcademyQuizQuestion[] | null>(null);
@@ -43,7 +67,7 @@ export const AcademyPage: React.FC = () => {
   const [newSummary, setNewSummary] = useState('');
   const [newKeyPointsText, setNewKeyPointsText] = useState('');
   const [newSectionHeading, setNewSectionHeading] = useState('1. Procedura Operativa Standard');
-  const [newSectionRole, setNewSectionRole] = useState('Personale & Accoglienza');
+  const [newSectionRole, setNewSectionRole] = useState('Accoglienza & Reception');
   const [newSectionContent, setNewSectionContent] = useState('');
   const [createdNotice, setCreatedNotice] = useState<string | null>(null);
 
@@ -64,21 +88,24 @@ export const AcademyPage: React.FC = () => {
       .map((line) => line.trim())
       .filter(Boolean);
 
+    const roleLabel = newSectionRole.trim() || 'Tutto lo Staff';
     const created = addAcademyCourse({
       topic: newTopic,
       title: newTitle.trim(),
+      targetRoles: [roleLabel],
       durationMinutes: newDuration,
       summary: newSummary.trim(),
       keyPoints: keyPoints.length > 0 ? keyPoints : [newSummary.trim()],
       manualSections: [
         {
           heading: newSectionHeading.trim() || '1. Procedura Operativa',
-          roleFocus: newSectionRole.trim() || 'Staff Agriturismo',
+          roleFocus: roleLabel,
           content: newSectionContent.trim(),
         },
       ],
     });
 
+    setSelectedRoleFilter('ALL');
     setSelectedCourseId(created.id);
     setQuizQuestions(null);
     setSelectedAnswers({});
@@ -307,10 +334,18 @@ Genera ESCLUSIVAMENTE un array JSON di 3 domande a scelta multipla basate strett
                   <input
                     type="text"
                     required
+                    list="academy-role-suggestions"
                     value={newSectionRole}
                     onChange={(e) => setNewSectionRole(e.target.value)}
                     className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-3 py-1.5 text-xs"
                   />
+                  <datalist id="academy-role-suggestions">
+                    {roleOptions
+                      .filter((r) => r !== 'ALL')
+                      .map((r) => (
+                        <option key={r} value={r} />
+                      ))}
+                  </datalist>
                 </div>
               </div>
               <div>
@@ -339,10 +374,44 @@ Genera ESCLUSIVAMENTE un array JSON di 3 domande a scelta multipla basate strett
         </form>
       )}
 
+      {/* Filtro per Ruolo in Agriturismo */}
+      <div className="rounded-2xl border border-[#e4dfd5] bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+          <p className="text-xs font-semibold text-[#1f261e]">
+            Filtra manuali per ruolo aziendale ({filteredCourses.length} disponibili)
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {roleOptions.map((role) => {
+            const active = selectedRoleFilter === role;
+            return (
+              <button
+                key={role}
+                type="button"
+                onClick={() => {
+                  setSelectedRoleFilter(role);
+                  setQuizQuestions(null);
+                  setSelectedAnswers({});
+                  setSubmittedScore(null);
+                  setQuizNotice(null);
+                }}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                  active
+                    ? 'bg-[#2e5a27] text-[#faf8f5]'
+                    : 'border border-[#e4dfd5] bg-[#faf8f5] text-[#596157] hover:text-[#1f261e]'
+                }`}
+              >
+                {role === 'ALL' ? `Tutti i ruoli (${allCourses.length})` : role}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       <div className="grid gap-8 lg:grid-cols-12">
         {/* Lista Micro-Corsi */}
         <div className="space-y-3 lg:col-span-4">
-          {allCourses.map((course) => {
+          {filteredCourses.map((course) => {
             const completion = appState.academyCompletions.find((c) => c.courseId === course.id);
             const isSelected = selectedCourse.id === course.id;
             const isCustom = course.id.startsWith('CRS-OWN-');
@@ -367,6 +436,11 @@ Genera ESCLUSIVAMENTE un array JSON di 3 domande a scelta multipla basate strett
                 <h2 className="mt-1 font-serif text-base font-semibold text-[#1f261e]">
                   {course.title}
                 </h2>
+                {course.targetRoles && course.targetRoles.length > 0 && (
+                  <p className="mt-1 text-[11px] font-medium text-[#2e5a27]">
+                    Ruoli: {course.targetRoles.join(' · ')}
+                  </p>
+                )}
                 <p className="mt-1 text-[11px] text-[#596157]">
                   {(course.manualSections?.length ?? 0)} capitoli operativi · Quiz AI
                 </p>
@@ -390,6 +464,9 @@ Genera ESCLUSIVAMENTE un array JSON di 3 domande a scelta multipla basate strett
                   <BookOpen className="h-4 w-4" />
                   <span>
                     {selectedCourse.topic} · {selectedCourse.durationMinutes} minuti
+                    {selectedCourse.targetRoles && selectedCourse.targetRoles.length > 0
+                      ? ` · ${selectedCourse.targetRoles.join(', ')}`
+                      : ''}
                   </span>
                 </div>
                 <h2 className="mt-1 font-serif text-2xl font-semibold text-[#1f261e]">

@@ -10,17 +10,27 @@ import {
   verifyDatabaseConnection,
 } from './db.ts';
 import { seedOperationalTablesIfEmpty } from './repositories/larModules.ts';
+import { seedRelationalTablesIfEmpty } from './repositories/relationalSync.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export async function runMigrationsAndSeed(): Promise<{
+export interface MigrationResult {
   migrated: boolean;
   driver: 'neon-serverless' | 'pg-pool' | 'none';
   tables: string[];
   seededStructures: number;
+  ranAt?: string;
   error?: string;
-}> {
+}
+
+let lastMigrationStatus: MigrationResult | null = null;
+
+export function getLastMigrationStatus(): MigrationResult | null {
+  return lastMigrationStatus;
+}
+
+export async function runMigrationsAndSeed(): Promise<MigrationResult> {
   if (!isDatabaseConfigured()) {
     return {
       migrated: false,
@@ -33,12 +43,17 @@ export async function runMigrationsAndSeed(): Promise<{
 
   const migration001Path = path.resolve(__dirname, '../../migrations/001_init.sql');
   const migration002Path = path.resolve(__dirname, '../../migrations/002_lar_modules.sql');
+  const migration003Path = path.resolve(__dirname, '../../migrations/003_relational_schema.sql');
   const sql001 = fs.readFileSync(migration001Path, 'utf8');
   const sql002 = fs.existsSync(migration002Path) ? fs.readFileSync(migration002Path, 'utf8') : '';
+  const sql003 = fs.existsSync(migration003Path) ? fs.readFileSync(migration003Path, 'utf8') : '';
 
   await executeSqlScript(sql001);
   if (sql002) {
     await executeSqlScript(sql002);
+  }
+  if (sql003) {
+    await executeSqlScript(sql003);
   }
 
   let seededStructures = 0;
@@ -169,15 +184,26 @@ export async function runMigrationsAndSeed(): Promise<{
   }
 
   await seedOperationalTablesIfEmpty();
+  await seedRelationalTablesIfEmpty();
+  if (sql003) {
+    // Rilancia gli UPDATE idempotenti di collegamento FK sui nuovi record seedati
+    const backfillStart = sql003.indexOf('-- C. COLLEGAMENTO AUTOMATICO');
+    if (backfillStart >= 0) {
+      await executeSqlScript(sql003.slice(backfillStart));
+    }
+  }
 
   const health = await verifyDatabaseConnection();
-  return {
+  const result: MigrationResult = {
     migrated: health.connected,
     driver: health.driver,
     tables: health.tables,
     seededStructures,
+    ranAt: new Date().toISOString(),
     error: health.error,
   };
+  lastMigrationStatus = result;
+  return result;
 }
 
 const isDirectExecution =

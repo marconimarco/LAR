@@ -10,6 +10,7 @@ import {
   registerBackgroundSyncTag,
   saveActiveProfile,
   saveAppState,
+  saveCustomOwnerProfile,
   saveSimulatedOffline,
 } from '../services/storageService';
 import type {
@@ -49,6 +50,7 @@ import type {
   GrantOpportunity,
   IctSupplierRecord,
   IctSupplierStatus,
+  InstitutionalCodeTables,
   InstitutionalGuestRecord,
   IsoAuditAiReport,
   IsoAuditRecord,
@@ -200,14 +202,19 @@ interface NewInstitutionalRecordInput {
   gender: 'M' | 'F';
   birthDate: string;
   birthPlace: string;
+  birthMunicipalityCode?: string;
+  birthProvinceCode?: string;
+  birthCountryCode?: string;
   residence?: string;
   citizenship: string;
-  documentType: 'IDENT' | 'PASSP' | 'PATEN';
+  citizenshipCode?: string;
+  documentType: string;
   documentNumber: string;
   issuingAuthority: string;
+  issuingPlaceCode?: string;
   arrivalDate: string;
   nightsCount: number;
-  guestKindCode: '16' | '17' | '18';
+  guestKindCode: '16' | '17' | '18' | '19' | '20';
 }
 
 interface NewStaffShiftInput {
@@ -358,9 +365,47 @@ interface RecordAiDecisionInput {
   finalOutput: string | null;
 }
 
+interface RegisterOwnerInput {
+  fullName: string;
+  email: string;
+  password?: string;
+  structures: Array<{
+    name: string;
+    region?: string;
+    province: string;
+    municipality: string;
+    roomsTotal: number;
+    pricePerNightEur: number;
+    description: string;
+  }>;
+  demoOnly?: boolean;
+}
+
+interface StructureStorefrontUpdates {
+  name?: string;
+  region?: string;
+  province?: string;
+  municipality?: string;
+  roomsTotal?: number;
+  certifications?: string[];
+  ebikeCharging?: boolean;
+  luggageTransferHub?: boolean;
+  workation?: Agriturismo['workation'];
+  imageUrl?: string | null;
+  description?: string;
+  ragNotes?: string;
+  specialties?: string[];
+  experiences?: string[];
+  allergenOptions?: string[];
+  pricePerNightEur?: number;
+}
+
 interface LarContextValue {
   activeProfile: DemoProfile;
+  ownedStructures: Agriturismo[];
+  canEditStructure: (agriturismoId: string) => boolean;
   switchProfile: (profileId: string) => void;
+  registerOwnerAccount: (input: RegisterOwnerInput) => Promise<{ ok: boolean; message: string }>;
   appState: LarAppState;
   browserOnline: boolean;
   simulatedOffline: boolean;
@@ -386,20 +431,11 @@ interface LarContextValue {
   createExchange: (input: NewExchangeInput) => NetworkExchange;
   advanceExchangeStatus: (exchangeId: string, status: ExchangeStatus) => void;
   updateAgriturismoStatus: (agriturismoId: string, status: AgriturismoStatus, feePaid?: boolean) => void;
-  updateAgriturismoRag: (
-    agriturismoId: string,
-    updates: {
-      description?: string;
-      ragNotes?: string;
-      specialties?: string[];
-      experiences?: string[];
-      allergenOptions?: string[];
-      pricePerNightEur?: number;
-    }
-  ) => void;
-  addAgriturismo: (input: NewAgriturismoInput) => void;
+  updateAgriturismoRag: (agriturismoId: string, updates: StructureStorefrontUpdates) => void;
+  addAgriturismo: (input: NewAgriturismoInput) => Agriturismo;
   saveReviewReply: (reviewId: string, replyDraft: string) => void;
   addInstitutionalRecord: (input: NewInstitutionalRecordInput) => InstitutionalGuestRecord;
+  updateInstitutionalCodeTables: (tables: InstitutionalCodeTables) => void;
   addStaffShift: (input: NewStaffShiftInput) => StaffShift;
   toggleStaffShiftStatus: (shiftId: string) => void;
   recordAcademyCompletion: (courseId: string, score: number, total: number) => void;
@@ -472,6 +508,7 @@ interface LarContextValue {
   addAcademyCourse: (input: {
     topic: AcademyTopic;
     title: string;
+    targetRoles?: string[];
     durationMinutes: number;
     summary: string;
     keyPoints: string[];
@@ -486,7 +523,7 @@ interface LarContextValue {
 const LarContext = createContext<LarContextValue | null>(null);
 
 export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, authMode } = useAuth();
+  const { user, authMode, registerAccount } = useAuth();
   const [activeProfile, setActiveProfile] = useState<DemoProfile>(() => loadActiveProfile());
   const [appState, setAppState] = useState<LarAppState>(() => loadAppState());
   const [browserOnline, setBrowserOnline] = useState<boolean>(() =>
@@ -511,11 +548,13 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const structRes = await publicFetchJson<
         Array<{
           id: string;
+          dbId?: string;
           name: string;
           region?: string;
           province: Agriturismo['province'];
           municipality: string;
           ownerName: string;
+          ownerUserId?: string;
           status: AgriturismoStatus;
           roomsTotal: number;
           pricePerNightEur: number;
@@ -536,13 +575,35 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       setAppState((prev) => {
         const byId = new Map(structRes.data!.map((s) => [s.id, s]));
+        const byDbId = new Map(structRes.data!.filter((s) => s.dbId).map((s) => [s.dbId!, s]));
         const merged = prev.agriturismi.map((existing) => {
-          const remote = byId.get(existing.id);
+          const remote = byId.get(existing.id) ?? byDbId.get(existing.id);
           if (!remote) return existing;
           return {
             ...existing,
+            name: remote.name || existing.name,
             region: remote.region || existing.region,
+            province: remote.province || existing.province,
+            municipality: remote.municipality || existing.municipality,
+            ownerName: remote.ownerName || existing.ownerName,
+            ownerUserId: remote.ownerUserId ?? existing.ownerUserId,
+            roomsTotal: remote.roomsTotal || existing.roomsTotal,
             status: remote.status || existing.status,
+            certifications:
+              remote.certifications && remote.certifications.length > 0
+                ? remote.certifications
+                : existing.certifications,
+            ebikeCharging:
+              typeof remote.ebikeCharging === 'boolean' ? remote.ebikeCharging : existing.ebikeCharging,
+            luggageTransferHub:
+              typeof remote.luggageTransferHub === 'boolean'
+                ? remote.luggageTransferHub
+                : existing.luggageTransferHub,
+            workation:
+              remote.workation && Object.keys(remote.workation).length > 0
+                ? { ...existing.workation, ...remote.workation }
+                : existing.workation,
+            imageUrl: remote.imageUrl !== undefined ? remote.imageUrl : existing.imageUrl,
             description: remote.description || existing.description,
             ragNotes: remote.ragNotes ?? existing.ragNotes,
             specialties:
@@ -562,7 +623,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
         const existingIds = new Set(merged.map((m) => m.id));
         for (const remote of structRes.data!) {
-          if (!existingIds.has(remote.id)) {
+          if (!existingIds.has(remote.id) && !(remote.dbId && existingIds.has(remote.dbId))) {
             merged.push({
               id: remote.id,
               name: remote.name,
@@ -570,6 +631,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               province: remote.province,
               municipality: remote.municipality,
               ownerName: remote.ownerName || 'Associato L.A.R.',
+              ownerUserId: remote.ownerUserId,
               roomsTotal: remote.roomsTotal || 6,
               roomsOccupied: 0,
               status: remote.status || 'attivo',
@@ -622,6 +684,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         giftCards?: GiftCard[];
         farmEvents?: FarmEvent[];
         grants?: GrantOpportunity[];
+        reviews?: LarAppState['reviews'];
       }>('/api/public/catalog');
       if (!cancelled && catalogRes.ok && catalogRes.data) {
         const cat = catalogRes.data;
@@ -638,6 +701,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           farmEvents:
             cat.farmEvents && cat.farmEvents.length > 0 ? cat.farmEvents : prev.farmEvents,
           grants: cat.grants && cat.grants.length > 0 ? cat.grants : prev.grants,
+          reviews: cat.reviews && cat.reviews.length > 0 ? cat.reviews : prev.reviews,
         }));
       }
     })();
@@ -654,18 +718,28 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         email: string;
         role: DemoProfile['role'];
         structureId: string | null;
+        structureIds?: string[];
       }>('/api/users/me');
       if (cancelled) return;
       if (meRes.ok && meRes.data) {
         setPersistenceNotice(null);
         const matchedProfile =
           DEMO_PROFILES.find((p) => p.role === meRes.data!.role) ?? DEMO_PROFILES[3];
+        const nextStructureIds =
+          Array.isArray(meRes.data.structureIds) && meRes.data.structureIds.length > 0
+            ? meRes.data.structureIds
+            : meRes.data.structureId
+              ? [meRes.data.structureId]
+              : matchedProfile.structureId
+                ? [matchedProfile.structureId]
+                : [];
         setActiveProfile({
           ...matchedProfile,
           fullName: user.displayName || meRes.data.email || matchedProfile.fullName,
           email: meRes.data.email || matchedProfile.email,
           role: meRes.data.role,
           structureId: meRes.data.structureId ?? matchedProfile.structureId,
+          structureIds: nextStructureIds,
         });
 
         const wsRes = await apiFetchJson<{
@@ -687,96 +761,183 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             nis2Incidents: Nis2IncidentRecord[];
             legalSections: LegalComplianceSection[];
           };
+          isoAudits?: Array<{
+            id: string;
+            structure_id: string;
+            iso_standard: IsoStandardCode;
+            score: number;
+            findings: IsoAuditAiReport | Record<string, unknown>;
+            draft_manual: string;
+            created_at: string;
+          }>;
           slices?: Record<string, unknown>;
         }>('/api/workspace');
         if (!cancelled && wsRes.ok && wsRes.data) {
           const ws = wsRes.data;
-          setAppState((prev) => ({
-            ...prev,
-            adoptableProjects:
-              ws.adoptableProjects && ws.adoptableProjects.length > 0
-                ? ws.adoptableProjects
-                : prev.adoptableProjects,
-            adoptions:
-              ws.adoptions && ws.adoptions.length > 0 ? ws.adoptions : prev.adoptions,
-            giftCards:
-              ws.giftCards && ws.giftCards.length > 0 ? ws.giftCards : prev.giftCards,
-            exchanges:
-              ws.exchanges && ws.exchanges.length > 0 ? ws.exchanges : prev.exchanges,
-            surplusListings:
-              ws.surplusListings && ws.surplusListings.length > 0
-                ? ws.surplusListings
-                : prev.surplusListings,
-            energyReadings:
-              ws.energyReadings && ws.energyReadings.length > 0
-                ? ws.energyReadings
-                : prev.energyReadings,
-            fieldLogs:
-              ws.fieldLogs && ws.fieldLogs.length > 0 ? ws.fieldLogs : prev.fieldLogs,
-            maintenanceItems:
-              ws.maintenanceItems && ws.maintenanceItems.length > 0
-                ? ws.maintenanceItems
-                : prev.maintenanceItems,
-            equipmentBookings:
-              ws.equipmentBookings && ws.equipmentBookings.length > 0
-                ? ws.equipmentBookings
-                : prev.equipmentBookings,
-            customAcademyCourses:
-              ws.customAcademyCourses && ws.customAcademyCourses.length > 0
-                ? ws.customAcademyCourses
-                : prev.customAcademyCourses,
-            academyCompletions:
-              ws.academyCompletions && ws.academyCompletions.length > 0
-                ? ws.academyCompletions
-                : prev.academyCompletions,
-            isoChecklist:
-              ws.compliance?.isoChecklist && ws.compliance.isoChecklist.length > 0
-                ? ws.compliance.isoChecklist
-                : prev.isoChecklist,
-            nis2Checklist:
-              ws.compliance?.nis2Checklist && ws.compliance.nis2Checklist.length > 0
-                ? ws.compliance.nis2Checklist
-                : prev.nis2Checklist,
-            ictSuppliers:
-              ws.compliance?.ictSuppliers && ws.compliance.ictSuppliers.length > 0
-                ? ws.compliance.ictSuppliers
-                : prev.ictSuppliers,
-            nis2Incidents:
-              ws.compliance?.nis2Incidents && ws.compliance.nis2Incidents.length > 0
-                ? ws.compliance.nis2Incidents
-                : prev.nis2Incidents,
-            legalSections:
-              ws.compliance?.legalSections && ws.compliance.legalSections.length > 0
-                ? ws.compliance.legalSections
-                : prev.legalSections,
-            grants: Array.isArray(ws.slices?.grants)
-              ? (ws.slices!.grants as GrantOpportunity[])
-              : prev.grants,
-            farmEvents: Array.isArray(ws.slices?.farmEvents)
-              ? (ws.slices!.farmEvents as FarmEvent[])
-              : prev.farmEvents,
-            damagePhotos: Array.isArray(ws.slices?.damagePhotos)
-              ? (ws.slices!.damagePhotos as DamagePhotoRecord[])
-              : prev.damagePhotos,
-            circularEntries: Array.isArray(ws.slices?.circularEntries)
-              ? (ws.slices!.circularEntries as CircularWasteEntry[])
-              : prev.circularEntries,
-            prevalenceEntries: Array.isArray(ws.slices?.prevalenceEntries)
-              ? (ws.slices!.prevalenceEntries as PrevalenceEntry[])
-              : prev.prevalenceEntries,
-            staffShifts: Array.isArray(ws.slices?.staffShifts)
-              ? (ws.slices!.staffShifts as StaffShift[])
-              : prev.staffShifts,
-            institutionalRecords: Array.isArray(ws.slices?.institutionalRecords)
-              ? (ws.slices!.institutionalRecords as InstitutionalGuestRecord[])
-              : prev.institutionalRecords,
-            luggageTransfers: Array.isArray(ws.slices?.luggageTransfers)
-              ? (ws.slices!.luggageTransfers as LuggageTransferRequest[])
-              : prev.luggageTransfers,
-            emergencyCheckedIds: Array.isArray(ws.slices?.emergencyCheckedIds)
-              ? (ws.slices!.emergencyCheckedIds as string[])
-              : prev.emergencyCheckedIds,
-          }));
+          const metaTs =
+            ws.slices?.metaTimestamps && typeof ws.slices.metaTimestamps === 'object'
+              ? (ws.slices.metaTimestamps as Partial<{
+                  legalLastCheckedAt: string;
+                  nis2LastRuleCheckAt: string;
+                  nis2RuleCheckSummary: string;
+                  isoLastRuleCheckAt: string;
+                  isoRuleCheckSummary: string;
+                  grantsLastRefreshedAt: string;
+                }>)
+              : undefined;
+          setAppState((prev) => {
+            const hydratedIsoAudits: IsoAuditRecord[] = Array.isArray(ws.isoAudits) && ws.isoAudits.length > 0
+              ? ws.isoAudits.map((row) => {
+                  const st = prev.agriturismi.find((a) => a.id === row.structure_id);
+                  const findingsReport = row.findings as Partial<IsoAuditAiReport>;
+                  return {
+                    id: row.id,
+                    agriturismoId: st?.id ?? row.structure_id,
+                    agriturismoName: st?.name ?? 'Struttura L.A.R.',
+                    standard: row.iso_standard,
+                    scorePct: row.score,
+                    readinessLabel:
+                      findingsReport.certificationReadiness ??
+                      (row.score >= 85 ? 'Pronto per Audit Ente Terzo' : 'Azioni Correttive Richieste'),
+                    auditedAt: row.created_at,
+                    auditorName: user.displayName || 'Audit L.A.R.',
+                    reportJson: {
+                      standard: row.iso_standard,
+                      complianceScorePct: row.score,
+                      certificationReadiness:
+                        findingsReport.certificationReadiness ?? 'Azioni Correttive Richieste',
+                      strengths: Array.isArray(findingsReport.strengths) ? findingsReport.strengths : [],
+                      correctiveActions: Array.isArray(findingsReport.correctiveActions)
+                        ? findingsReport.correctiveActions
+                        : [],
+                      manualDraftTitle: findingsReport.manualDraftTitle ?? `Manuale ${row.iso_standard}`,
+                      manualDraftSections: Array.isArray(findingsReport.manualDraftSections)
+                        ? findingsReport.manualDraftSections
+                        : [{ heading: 'Bozza Manuale', content: row.draft_manual || '' }],
+                    },
+                    synced: true,
+                  };
+                })
+              : prev.isoAudits;
+
+            return {
+              ...prev,
+              adoptableProjects:
+                ws.adoptableProjects && ws.adoptableProjects.length > 0
+                  ? ws.adoptableProjects
+                  : prev.adoptableProjects,
+              adoptions:
+                ws.adoptions && ws.adoptions.length > 0 ? ws.adoptions : prev.adoptions,
+              giftCards:
+                ws.giftCards && ws.giftCards.length > 0 ? ws.giftCards : prev.giftCards,
+              exchanges:
+                ws.exchanges && ws.exchanges.length > 0 ? ws.exchanges : prev.exchanges,
+              surplusListings:
+                ws.surplusListings && ws.surplusListings.length > 0
+                  ? ws.surplusListings
+                  : prev.surplusListings,
+              energyReadings:
+                ws.energyReadings && ws.energyReadings.length > 0
+                  ? ws.energyReadings
+                  : prev.energyReadings,
+              fieldLogs:
+                ws.fieldLogs && ws.fieldLogs.length > 0 ? ws.fieldLogs : prev.fieldLogs,
+              maintenanceItems:
+                ws.maintenanceItems && ws.maintenanceItems.length > 0
+                  ? ws.maintenanceItems
+                  : prev.maintenanceItems,
+              equipmentBookings:
+                ws.equipmentBookings && ws.equipmentBookings.length > 0
+                  ? ws.equipmentBookings
+                  : prev.equipmentBookings,
+              customAcademyCourses:
+                ws.customAcademyCourses && ws.customAcademyCourses.length > 0
+                  ? ws.customAcademyCourses
+                  : prev.customAcademyCourses,
+              academyCompletions:
+                ws.academyCompletions && ws.academyCompletions.length > 0
+                  ? ws.academyCompletions
+                  : prev.academyCompletions,
+              isoChecklist:
+                ws.compliance?.isoChecklist && ws.compliance.isoChecklist.length > 0
+                  ? ws.compliance.isoChecklist
+                  : prev.isoChecklist,
+              nis2Checklist:
+                ws.compliance?.nis2Checklist && ws.compliance.nis2Checklist.length > 0
+                  ? ws.compliance.nis2Checklist
+                  : prev.nis2Checklist,
+              ictSuppliers:
+                ws.compliance?.ictSuppliers && ws.compliance.ictSuppliers.length > 0
+                  ? ws.compliance.ictSuppliers
+                  : prev.ictSuppliers,
+              nis2Incidents:
+                ws.compliance?.nis2Incidents && ws.compliance.nis2Incidents.length > 0
+                  ? ws.compliance.nis2Incidents
+                  : prev.nis2Incidents,
+              legalSections:
+                ws.compliance?.legalSections && ws.compliance.legalSections.length > 0
+                  ? ws.compliance.legalSections
+                  : prev.legalSections,
+              isoAudits: hydratedIsoAudits,
+              grants: Array.isArray(ws.slices?.grants)
+                ? (ws.slices!.grants as GrantOpportunity[])
+                : prev.grants,
+              farmEvents: Array.isArray(ws.slices?.farmEvents)
+                ? (ws.slices!.farmEvents as FarmEvent[])
+                : prev.farmEvents,
+              damagePhotos: Array.isArray(ws.slices?.damagePhotos)
+                ? (ws.slices!.damagePhotos as DamagePhotoRecord[])
+                : prev.damagePhotos,
+              circularEntries: Array.isArray(ws.slices?.circularEntries)
+                ? (ws.slices!.circularEntries as CircularWasteEntry[])
+                : prev.circularEntries,
+              prevalenceEntries: Array.isArray(ws.slices?.prevalenceEntries)
+                ? (ws.slices!.prevalenceEntries as PrevalenceEntry[])
+                : prev.prevalenceEntries,
+              staffShifts: Array.isArray(ws.slices?.staffShifts)
+                ? (ws.slices!.staffShifts as StaffShift[])
+                : prev.staffShifts,
+              institutionalRecords: Array.isArray(ws.slices?.institutionalRecords)
+                ? (ws.slices!.institutionalRecords as InstitutionalGuestRecord[])
+                : prev.institutionalRecords,
+              institutionalCodeTables:
+                ws.slices?.institutionalCodeTables &&
+                typeof ws.slices.institutionalCodeTables === 'object'
+                  ? (ws.slices.institutionalCodeTables as InstitutionalCodeTables)
+                  : prev.institutionalCodeTables,
+              luggageTransfers: Array.isArray(ws.slices?.luggageTransfers)
+                ? (ws.slices!.luggageTransfers as LuggageTransferRequest[])
+                : prev.luggageTransfers,
+              tableOrders: Array.isArray(ws.slices?.tableOrders)
+                ? (ws.slices!.tableOrders as TableProductOrder[])
+                : prev.tableOrders,
+              reviews: Array.isArray(ws.slices?.reviews)
+                ? (ws.slices!.reviews as LarAppState['reviews'])
+                : prev.reviews,
+              quantumRoutes: Array.isArray(ws.slices?.quantumRoutes)
+                ? (ws.slices!.quantumRoutes as QuantumRoutePlan[])
+                : prev.quantumRoutes,
+              encryptedDocs: Array.isArray(ws.slices?.encryptedDocs)
+                ? (ws.slices!.encryptedDocs as EncryptedVaultDocument[])
+                : prev.encryptedDocs,
+              bookedEventIds: Array.isArray(ws.slices?.bookedEventIds)
+                ? (ws.slices!.bookedEventIds as string[])
+                : prev.bookedEventIds,
+              fidelity:
+                ws.slices?.fidelity && typeof ws.slices.fidelity === 'object'
+                  ? (ws.slices.fidelity as LarAppState['fidelity'])
+                  : prev.fidelity,
+              emergencyCheckedIds: Array.isArray(ws.slices?.emergencyCheckedIds)
+                ? (ws.slices!.emergencyCheckedIds as string[])
+                : prev.emergencyCheckedIds,
+              legalLastCheckedAt: metaTs?.legalLastCheckedAt ?? prev.legalLastCheckedAt,
+              nis2LastRuleCheckAt: metaTs?.nis2LastRuleCheckAt ?? prev.nis2LastRuleCheckAt,
+              nis2RuleCheckSummary: metaTs?.nis2RuleCheckSummary ?? prev.nis2RuleCheckSummary,
+              isoLastRuleCheckAt: metaTs?.isoLastRuleCheckAt ?? prev.isoLastRuleCheckAt,
+              isoRuleCheckSummary: metaTs?.isoRuleCheckSummary ?? prev.isoRuleCheckSummary,
+              grantsLastRefreshedAt: metaTs?.grantsLastRefreshedAt ?? prev.grantsLastRefreshedAt,
+            };
+          });
         }
       } else if (meRes.offlineFallback) {
         setPersistenceNotice('Dati locali (offline) — sincronizzazione in coda');
@@ -909,9 +1070,191 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const switchProfile = useCallback((profileId: string) => {
     const profile = DEMO_PROFILES.find((p) => p.id === profileId);
     if (!profile) return;
+    saveCustomOwnerProfile(null);
     setActiveProfile(profile);
     saveActiveProfile(profile.id);
   }, []);
+
+  const ownedStructures = useMemo(() => {
+    if (activeProfile.role === 'admin' || activeProfile.role === 'staff') {
+      return appState.agriturismi;
+    }
+    if (activeProfile.role === 'guest') {
+      return [];
+    }
+    const idSet = new Set<string>([
+      ...(activeProfile.structureIds ?? []),
+      ...(activeProfile.structureId ? [activeProfile.structureId] : []),
+    ]);
+    const matched = appState.agriturismi.filter((a) => idSet.has(a.id));
+    if (matched.length > 0) return matched;
+    const byOwnerName = appState.agriturismi.filter(
+      (a) => a.ownerName.toLowerCase() === activeProfile.fullName.toLowerCase()
+    );
+    if (byOwnerName.length > 0) return byOwnerName;
+    return activeProfile.id === 'prof-member' ? appState.agriturismi.slice(0, 1) : [];
+  }, [activeProfile, appState.agriturismi]);
+
+  const canEditStructure = useCallback(
+    (agriturismoId: string): boolean => {
+      if (activeProfile.role === 'admin') return true;
+      if (activeProfile.role === 'member') {
+        return ownedStructures.some((s) => s.id === agriturismoId);
+      }
+      return false;
+    },
+    [activeProfile.role, ownedStructures]
+  );
+
+  const registerOwnerAccount = useCallback(
+    async (input: RegisterOwnerInput): Promise<{ ok: boolean; message: string }> => {
+      const cleanName = input.fullName.trim();
+      const cleanEmail = input.email.trim().toLowerCase();
+      if (!cleanName || !cleanEmail || input.structures.length === 0) {
+        return {
+          ok: false,
+          message: 'Inserisci nominativo, email e almeno un agriturismo.',
+        };
+      }
+
+      const buildLocalStructure = (
+        s: RegisterOwnerInput['structures'][number],
+        idOverride?: string
+      ): Agriturismo => ({
+        id:
+          idOverride ??
+          `agri-${s.name
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-|-$/g, '')}-${Math.random().toString(36).slice(2, 6)}`,
+        name: s.name.trim(),
+        region: s.region?.trim() || 'Emilia-Romagna',
+        province: s.province.trim().toUpperCase() || 'BO',
+        municipality: s.municipality.trim(),
+        ownerName: cleanName,
+        roomsTotal: Math.max(1, Number(s.roomsTotal) || 6),
+        roomsOccupied: 0,
+        status: 'attivo',
+        annualFeeEur: 650,
+        feePaid: true,
+        monthlyRevenueEur: 0,
+        certifications: [`Agriturismo L.A.R. ${s.region?.trim() || 'Emilia-Romagna'}`],
+        specialties: ['Prodotti agricoli aziendali', 'Accoglienza rurale'],
+        experiences: ['Degustazione guidata in azienda', 'Passeggiata tra i filari'],
+        allergenOptions: ['Senza glutine su richiesta', 'Vegetariano'],
+        pricePerNightEur: Math.max(35, Number(s.pricePerNightEur) || 120),
+        tableBookingAvailable: true,
+        ebikeCharging: false,
+        luggageTransferHub: false,
+        workation: {
+          enabled: false,
+          downloadMbps: 100,
+          uploadMbps: 40,
+          pingMs: 18,
+          vineyardDesks: 4,
+          weekdayPriceEur: Math.max(45, Math.round((Number(s.pricePerNightEur) || 120) * 0.72)),
+          quietZoneLabel: 'Sala rurale Wi-Fi',
+        },
+        description:
+          s.description.trim() ||
+          `Agriturismo associato alla rete L.A.R. gestito da ${cleanName}.`,
+        ragNotes: '',
+        imageUrl: null,
+      });
+
+      if (!input.demoOnly && input.password && input.password.length >= 8 && authMode === 'firebase') {
+        const fbRes = await registerAccount(cleanEmail, input.password, cleanName);
+        if (!fbRes.ok) {
+          return fbRes;
+        }
+        const remoteRes = await apiFetchJson<{
+          structureId: string | null;
+          structureIds: string[];
+          createdStructures: Array<{
+            id: string;
+            slug: string | null;
+            name: string;
+            region: string;
+            province: string;
+            municipality: string;
+            owner_name: string;
+            owner_user_id: string | null;
+            rooms_total: number;
+            price_per_night_eur: string;
+            description: string;
+          }>;
+        }>('/api/auth/register-owner', {
+          method: 'POST',
+          body: JSON.stringify({
+            fullName: cleanName,
+            structures: input.structures,
+          }),
+        });
+
+        if (remoteRes.ok && remoteRes.data) {
+          const createdDtos = remoteRes.data.createdStructures.map((row, idx) =>
+            buildLocalStructure(
+              input.structures[idx] ?? {
+                name: row.name,
+                region: row.region,
+                province: row.province,
+                municipality: row.municipality,
+                roomsTotal: row.rooms_total,
+                pricePerNightEur: Number(row.price_per_night_eur || 120),
+                description: row.description,
+              },
+              row.slug || row.id
+            )
+          );
+          setAppState((prev) => ({
+            ...prev,
+            agriturismi: [...createdDtos, ...prev.agriturismi],
+          }));
+          const ownerProfile: DemoProfile = {
+            id: `prof-owner-${Date.now().toString(36)}`,
+            role: 'member',
+            fullName: cleanName,
+            roleTitle: `Titolare Agriturismo (${createdDtos.length} ${createdDtos.length === 1 ? 'struttura' : 'strutture'})`,
+            organization: createdDtos.map((d) => d.name).join(' · '),
+            email: cleanEmail,
+            structureId: createdDtos[0]?.id ?? remoteRes.data.structureId,
+            structureIds: remoteRes.data.structureIds,
+            summary: `Account proprietario registrato su Neon PostgreSQL con ${createdDtos.length} strutture.`,
+          };
+          setActiveProfile(ownerProfile);
+          return {
+            ok: true,
+            message: `Registrazione completata: ${createdDtos.length} ${createdDtos.length === 1 ? 'agriturismo creato' : 'agriturismi creati'} e collegati su Neon.`,
+          };
+        }
+      }
+
+      const localStructures = input.structures.map((s) => buildLocalStructure(s));
+      const allIds = localStructures.map((s) => s.id);
+      const customProfile: DemoProfile = {
+        id: `prof-owner-${Date.now().toString(36)}`,
+        role: 'member',
+        fullName: cleanName,
+        roleTitle: `Titolare Agriturismo (${localStructures.length} ${localStructures.length === 1 ? 'struttura' : 'strutture'})`,
+        organization: localStructures.map((s) => s.name).join(' · '),
+        email: cleanEmail,
+        structureId: allIds[0] ?? null,
+        structureIds: allIds,
+        summary: `Profilo titolare con ${localStructures.length} agriturismi gestiti in autonomia.`,
+      };
+      setAppState((prev) => ({
+        ...prev,
+        agriturismi: [...localStructures, ...prev.agriturismi],
+      }));
+      setActiveProfile(customProfile);
+      saveCustomOwnerProfile(customProfile);
+      return {
+        ok: true,
+        message: `Profilo proprietario creato con ${localStructures.length} ${localStructures.length === 1 ? 'agriturismo' : 'agriturismi'}.`,
+      };
+    },
+    [authMode, registerAccount]
+  );
 
   const toggleSimulatedOffline = useCallback(() => {
     setSimulatedOffline((prev) => {
@@ -1230,10 +1573,9 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeProfile.fullName
       );
 
-      setAppState((prev) => ({
-        ...prev,
-        tableOrders: [order, ...prev.tableOrders],
-        fidelity: {
+      setAppState((prev) => {
+        const nextOrders = [order, ...prev.tableOrders];
+        const nextFidelity = {
           ...prev.fidelity,
           balanceEur: Number((prev.fidelity.balanceEur + cashbackEarnedEur).toFixed(2)),
           movements: [
@@ -1241,18 +1583,31 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               id: `FID-${Date.now().toString(36)}`,
               label: `Cashback 5% acquisto al tavolo (${input.productName})`,
               amountEur: cashbackEarnedEur,
-              kind: 'accredito',
+              kind: 'accredito' as const,
               createdAt: new Date().toISOString(),
             },
             ...prev.fidelity.movements,
           ],
-        },
-        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
-      }));
+        };
+        pushRemoteMutation('/api/workspace/slice', 'PUT', {
+          moduleKey: 'tableOrders',
+          payload: nextOrders,
+        });
+        pushRemoteMutation('/api/workspace/slice', 'PUT', {
+          moduleKey: 'fidelity',
+          payload: nextFidelity,
+        });
+        return {
+          ...prev,
+          tableOrders: nextOrders,
+          fidelity: nextFidelity,
+          syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+        };
+      });
 
       return order;
     },
-    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const createAdoption = useCallback(
@@ -1321,15 +1676,23 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [appState.agriturismi, enqueueSyncOperation, isOnline]
   );
 
-  const bookFarmEvent = useCallback((eventId: string) => {
-    setAppState((prev) => {
-      if (prev.bookedEventIds.includes(eventId)) return prev;
-      return {
-        ...prev,
-        bookedEventIds: [...prev.bookedEventIds, eventId],
-      };
-    });
-  }, []);
+  const bookFarmEvent = useCallback(
+    (eventId: string) => {
+      setAppState((prev) => {
+        if (prev.bookedEventIds.includes(eventId)) return prev;
+        const nextIds = [...prev.bookedEventIds, eventId];
+        pushRemoteMutation('/api/workspace/slice', 'PUT', {
+          moduleKey: 'bookedEventIds',
+          payload: nextIds,
+        });
+        return {
+          ...prev,
+          bookedEventIds: nextIds,
+        };
+      });
+    },
+    [pushRemoteMutation]
+  );
 
   const createLuggageTransfer = useCallback(
     (input: NewLuggageTransferInput): LuggageTransferRequest => {
@@ -1352,15 +1715,22 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         input.travelerName
       );
 
-      setAppState((prev) => ({
-        ...prev,
-        luggageTransfers: [request, ...prev.luggageTransfers],
-        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
-      }));
+      setAppState((prev) => {
+        const nextTransfers = [request, ...prev.luggageTransfers];
+        pushRemoteMutation('/api/workspace/slice', 'PUT', {
+          moduleKey: 'luggageTransfers',
+          payload: nextTransfers,
+        });
+        return {
+          ...prev,
+          luggageTransfers: nextTransfers,
+          syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+        };
+      });
 
       return request;
     },
-    [enqueueSyncOperation, isOnline]
+    [enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const issueGiftCard = useCallback(
@@ -1605,20 +1975,10 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const updateAgriturismoRag = useCallback(
-    (
-      agriturismoId: string,
-      updates: {
-        description?: string;
-        ragNotes?: string;
-        specialties?: string[];
-        experiences?: string[];
-        allergenOptions?: string[];
-        pricePerNightEur?: number;
-      }
-    ) => {
+    (agriturismoId: string, updates: StructureStorefrontUpdates) => {
       const syncEntry = enqueueSyncOperation(
         'AGGIORNAMENTO_STRUTTURA',
-        `Aggiornata base conoscenza RAG per ${agriturismoId}`,
+        `Aggiornata vetrina Esplora & RAG per ${agriturismoId}`,
         activeProfile.fullName
       );
 
@@ -1628,6 +1988,16 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           a.id === agriturismoId
             ? {
                 ...a,
+                name: updates.name ?? a.name,
+                region: updates.region ?? a.region,
+                province: updates.province ?? a.province,
+                municipality: updates.municipality ?? a.municipality,
+                roomsTotal: updates.roomsTotal ?? a.roomsTotal,
+                certifications: updates.certifications ?? a.certifications,
+                ebikeCharging: updates.ebikeCharging ?? a.ebikeCharging,
+                luggageTransferHub: updates.luggageTransferHub ?? a.luggageTransferHub,
+                workation: updates.workation ?? a.workation,
+                imageUrl: updates.imageUrl !== undefined ? updates.imageUrl : a.imageUrl,
                 description: updates.description ?? a.description,
                 ragNotes: updates.ragNotes ?? a.ragNotes,
                 specialties: updates.specialties ?? a.specialties,
@@ -1650,14 +2020,18 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const addAgriturismo = useCallback(
-    (input: NewAgriturismoInput) => {
+    (input: NewAgriturismoInput): Agriturismo => {
+      const slug = `agri-${input.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')}-${Date.now().toString(36).slice(-4)}`;
       const newStructure: Agriturismo = {
-        id: `agri-${Date.now().toString(36)}`,
-        name: input.name,
-        region: input.region,
+        id: slug,
+        name: input.name.trim(),
+        region: input.region || 'Emilia-Romagna',
         province: input.province,
-        municipality: input.municipality,
-        ownerName: input.ownerName,
+        municipality: input.municipality.trim(),
+        ownerName: input.ownerName.trim() || activeProfile.fullName,
         roomsTotal: input.roomsTotal,
         roomsOccupied: 0,
         status: 'attivo',
@@ -1681,7 +2055,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           weekdayPriceEur: Math.max(70, input.pricePerNightEur - 20),
           quietZoneLabel: 'Sala rurale',
         },
-        description: input.description,
+        description: input.description.trim(),
         imageUrl: null,
       };
 
@@ -1697,29 +2071,75 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
       }));
 
-      pushRemoteMutation('/api/structures', 'POST', {
-        name: input.name,
-        region: input.region,
-        province: input.province,
-        address: input.municipality,
-        ownerName: input.ownerName,
-        roomsTotal: input.roomsTotal,
-        annualFeeEur: input.annualFeeEur,
-        pricePerNightEur: input.pricePerNightEur,
-        description: input.description,
+      setActiveProfile((prev) => {
+        const nextIds = Array.from(
+          new Set([
+            ...(prev.structureIds ?? (prev.structureId ? [prev.structureId] : [])),
+            newStructure.id,
+          ])
+        );
+        const updated = {
+          ...prev,
+          structureId: prev.structureId ?? newStructure.id,
+          structureIds: nextIds,
+        };
+        if (prev.id.startsWith('prof-owner-')) {
+          saveCustomOwnerProfile(updated);
+        }
+        return updated;
       });
+
+      if (isOnline && user) {
+        void apiFetchJson<{ id?: string; slug?: string | null }>('/api/structures', {
+          method: 'POST',
+          body: JSON.stringify({
+            slug,
+            name: input.name,
+            region: input.region,
+            province: input.province,
+            address: input.municipality,
+            municipality: input.municipality,
+            ownerName: input.ownerName || activeProfile.fullName,
+            roomsTotal: input.roomsTotal,
+            annualFeeEur: input.annualFeeEur,
+            pricePerNightEur: input.pricePerNightEur,
+            description: input.description,
+          }),
+        }).then((res) => {
+          if (res.ok && res.data?.id) {
+            const dbUuid = res.data.id;
+            setActiveProfile((prev) => ({
+              ...prev,
+              structureId: prev.structureId ?? dbUuid,
+              structureIds: Array.from(new Set([...(prev.structureIds ?? []), dbUuid, slug])),
+            }));
+          }
+        });
+      }
+
+      return newStructure;
     },
-    [activeProfile.fullName, enqueueSyncOperation, isOnline, pushRemoteMutation]
+    [activeProfile.fullName, enqueueSyncOperation, isOnline, user]
   );
 
-  const saveReviewReply = useCallback((reviewId: string, replyDraft: string) => {
-    setAppState((prev) => ({
-      ...prev,
-      reviews: prev.reviews.map((rev) =>
-        rev.id === reviewId ? { ...rev, replyDraft } : rev
-      ),
-    }));
-  }, []);
+  const saveReviewReply = useCallback(
+    (reviewId: string, replyDraft: string) => {
+      setAppState((prev) => {
+        const nextReviews = prev.reviews.map((rev) =>
+          rev.id === reviewId ? { ...rev, replyDraft } : rev
+        );
+        pushRemoteMutation('/api/workspace/slice', 'PUT', {
+          moduleKey: 'reviews',
+          payload: nextReviews,
+        });
+        return {
+          ...prev,
+          reviews: nextReviews,
+        };
+      });
+    },
+    [pushRemoteMutation]
+  );
 
   const addInstitutionalRecord = useCallback(
     (input: NewInstitutionalRecordInput): InstitutionalGuestRecord => {
@@ -1734,11 +2154,16 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         gender: input.gender,
         birthDate: input.birthDate,
         birthPlace: input.birthPlace.trim().toUpperCase(),
+        birthMunicipalityCode: input.birthMunicipalityCode?.trim(),
+        birthProvinceCode: input.birthProvinceCode?.trim().toUpperCase(),
+        birthCountryCode: input.birthCountryCode?.trim(),
         residence: (input.residence || input.birthPlace).trim().toUpperCase(),
         citizenship: input.citizenship.trim().toUpperCase(),
-        documentType: input.documentType,
+        citizenshipCode: input.citizenshipCode?.trim(),
+        documentType: input.documentType.trim().toUpperCase(),
         documentNumber: input.documentNumber.trim().toUpperCase(),
         issuingAuthority: input.issuingAuthority.trim().toUpperCase(),
+        issuingPlaceCode: input.issuingPlaceCode?.trim(),
         arrivalDate: input.arrivalDate,
         nightsCount: input.nightsCount,
         guestKindCode: input.guestKindCode,
@@ -1752,15 +2177,36 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeProfile.fullName
       );
 
-      setAppState((prev) => ({
-        ...prev,
-        institutionalRecords: [record, ...prev.institutionalRecords],
-        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
-      }));
+      setAppState((prev) => {
+        const nextRecords = [record, ...prev.institutionalRecords];
+        pushRemoteMutation('/api/workspace/slice', 'PUT', {
+          moduleKey: 'institutionalRecords',
+          payload: nextRecords,
+        });
+        return {
+          ...prev,
+          institutionalRecords: nextRecords,
+          syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+        };
+      });
 
       return record;
     },
-    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline, pushRemoteMutation]
+  );
+
+  const updateInstitutionalCodeTables = useCallback(
+    (tables: InstitutionalCodeTables) => {
+      setAppState((prev) => ({
+        ...prev,
+        institutionalCodeTables: tables,
+      }));
+      pushRemoteMutation('/api/workspace/slice', 'PUT', {
+        moduleKey: 'institutionalCodeTables',
+        payload: tables,
+      });
+    },
+    [pushRemoteMutation]
   );
 
   const addStaffShift = useCallback(
@@ -1784,15 +2230,22 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeProfile.fullName
       );
 
-      setAppState((prev) => ({
-        ...prev,
-        staffShifts: [shift, ...prev.staffShifts],
-        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
-      }));
+      setAppState((prev) => {
+        const nextShifts = [shift, ...prev.staffShifts];
+        pushRemoteMutation('/api/workspace/slice', 'PUT', {
+          moduleKey: 'staffShifts',
+          payload: nextShifts,
+        });
+        return {
+          ...prev,
+          staffShifts: nextShifts,
+          syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+        };
+      });
 
       return shift;
     },
-    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const toggleStaffShiftStatus = useCallback(
@@ -1803,21 +2256,28 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeProfile.fullName
       );
 
-      setAppState((prev) => ({
-        ...prev,
-        staffShifts: prev.staffShifts.map((s) =>
+      setAppState((prev) => {
+        const nextShifts = prev.staffShifts.map((s) =>
           s.id === shiftId
             ? {
                 ...s,
-                status: s.status === 'programmato' ? 'completato' : 'programmato',
+                status: (s.status === 'programmato' ? 'completato' : 'programmato') as StaffShift['status'],
                 synced: isOnline,
               }
             : s
-        ),
-        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
-      }));
+        );
+        pushRemoteMutation('/api/workspace/slice', 'PUT', {
+          moduleKey: 'staffShifts',
+          payload: nextShifts,
+        });
+        return {
+          ...prev,
+          staffShifts: nextShifts,
+          syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+        };
+      });
     },
-    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const recordAcademyCompletion = useCallback(
@@ -2009,15 +2469,22 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeProfile.fullName
       );
 
-      setAppState((prev) => ({
-        ...prev,
-        circularEntries: [entry, ...prev.circularEntries],
-        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
-      }));
+      setAppState((prev) => {
+        const nextCircular = [entry, ...prev.circularEntries];
+        pushRemoteMutation('/api/workspace/slice', 'PUT', {
+          moduleKey: 'circularEntries',
+          payload: nextCircular,
+        });
+        return {
+          ...prev,
+          circularEntries: nextCircular,
+          syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+        };
+      });
 
       return entry;
     },
-    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, appState.agriturismi, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const updateCircularEntryStatus = useCallback(
@@ -2028,9 +2495,8 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeProfile.fullName
       );
 
-      setAppState((prev) => ({
-        ...prev,
-        circularEntries: prev.circularEntries.map((item) =>
+      setAppState((prev) => {
+        const nextCircular = prev.circularEntries.map((item) =>
           item.id === entryId
             ? {
                 ...item,
@@ -2039,11 +2505,19 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 synced: isOnline,
               }
             : item
-        ),
-        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
-      }));
+        );
+        pushRemoteMutation('/api/workspace/slice', 'PUT', {
+          moduleKey: 'circularEntries',
+          payload: nextCircular,
+        });
+        return {
+          ...prev,
+          circularEntries: nextCircular,
+          syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+        };
+      });
     },
-    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const addEnergyReading = useCallback(
@@ -2281,15 +2755,22 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeProfile.fullName
       );
 
-      setAppState((prev) => ({
-        ...prev,
-        quantumRoutes: [plan, ...prev.quantumRoutes],
-        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
-      }));
+      setAppState((prev) => {
+        const nextRoutes = [plan, ...prev.quantumRoutes];
+        pushRemoteMutation('/api/workspace/slice', 'PUT', {
+          moduleKey: 'quantumRoutes',
+          payload: nextRoutes,
+        });
+        return {
+          ...prev,
+          quantumRoutes: nextRoutes,
+          syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+        };
+      });
 
       return plan;
     },
-    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
   const addMaintenanceItem = useCallback(
@@ -2674,22 +3155,39 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         `Documento cifrato AES-GCM-256: ${doc.title}`,
         activeProfile.fullName
       );
-      setAppState((prev) => ({
-        ...prev,
-        encryptedDocs: [doc, ...prev.encryptedDocs],
-        syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
-      }));
+      setAppState((prev) => {
+        const nextDocs = [doc, ...prev.encryptedDocs];
+        pushRemoteMutation('/api/workspace/slice', 'PUT', {
+          moduleKey: 'encryptedDocs',
+          payload: nextDocs,
+        });
+        return {
+          ...prev,
+          encryptedDocs: nextDocs,
+          syncQueue: isOnline ? prev.syncQueue : [syncEntry, ...prev.syncQueue],
+        };
+      });
       return doc;
     },
-    [activeProfile.fullName, enqueueSyncOperation, isOnline]
+    [activeProfile.fullName, enqueueSyncOperation, isOnline, pushRemoteMutation]
   );
 
-  const deleteEncryptedDocument = useCallback((docId: string) => {
-    setAppState((prev) => ({
-      ...prev,
-      encryptedDocs: prev.encryptedDocs.filter((d) => d.id !== docId),
-    }));
-  }, []);
+  const deleteEncryptedDocument = useCallback(
+    (docId: string) => {
+      setAppState((prev) => {
+        const nextDocs = prev.encryptedDocs.filter((d) => d.id !== docId);
+        pushRemoteMutation('/api/workspace/slice', 'PUT', {
+          moduleKey: 'encryptedDocs',
+          payload: nextDocs,
+        });
+        return {
+          ...prev,
+          encryptedDocs: nextDocs,
+        };
+      });
+    },
+    [pushRemoteMutation]
+  );
 
   const addSecureVaultMessage = useCallback(
     (content: string, ttlSeconds: number): SecureVaultMessage => {
@@ -2830,21 +3328,38 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       published: true,
       staffNote: input.staffNote?.trim() || undefined,
     };
-    setAppState((prev) => ({
-      ...prev,
-      grants: [grant, ...prev.grants],
-    }));
+    setAppState((prev) => {
+      const nextGrants = [grant, ...prev.grants];
+      pushRemoteMutation('/api/workspace/slice', 'PUT', {
+        moduleKey: 'grants',
+        payload: nextGrants,
+      });
+      return {
+        ...prev,
+        grants: nextGrants,
+      };
+    });
     return grant;
-  }, []);
+  }, [pushRemoteMutation]);
 
-  const toggleGrantPublished = useCallback((grantId: string) => {
-    setAppState((prev) => ({
-      ...prev,
-      grants: prev.grants.map((g) =>
-        g.id === grantId ? { ...g, published: g.published === false } : g
-      ),
-    }));
-  }, []);
+  const toggleGrantPublished = useCallback(
+    (grantId: string) => {
+      setAppState((prev) => {
+        const nextGrants = prev.grants.map((g) =>
+          g.id === grantId ? { ...g, published: g.published === false } : g
+        );
+        pushRemoteMutation('/api/workspace/slice', 'PUT', {
+          moduleKey: 'grants',
+          payload: nextGrants,
+        });
+        return {
+          ...prev,
+          grants: nextGrants,
+        };
+      });
+    },
+    [pushRemoteMutation]
+  );
 
   const addAdoptableProject = useCallback(
     (input: NewAdoptableProjectInput): AdoptableProject => {
@@ -2945,12 +3460,28 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [pushRemoteMutation]
   );
 
-  const markLegalChecked = useCallback((timestampIso: string) => {
-    setAppState((prev) => ({
-      ...prev,
-      legalLastCheckedAt: timestampIso,
-    }));
-  }, []);
+  const markLegalChecked = useCallback(
+    (timestampIso: string) => {
+      setAppState((prev) => {
+        pushRemoteMutation('/api/workspace/slice', 'PUT', {
+          moduleKey: 'metaTimestamps',
+          payload: {
+            legalLastCheckedAt: timestampIso,
+            nis2LastRuleCheckAt: prev.nis2LastRuleCheckAt,
+            nis2RuleCheckSummary: prev.nis2RuleCheckSummary,
+            isoLastRuleCheckAt: prev.isoLastRuleCheckAt,
+            isoRuleCheckSummary: prev.isoRuleCheckSummary,
+            grantsLastRefreshedAt: prev.grantsLastRefreshedAt,
+          },
+        });
+        return {
+          ...prev,
+          legalLastCheckedAt: timestampIso,
+        };
+      });
+    },
+    [pushRemoteMutation]
+  );
 
   const addNis2ChecklistItem = useCallback(
     (input: {
@@ -2982,18 +3513,36 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [activeProfile.fullName, pushRemoteMutation]
   );
 
-  const markNis2RuleChecked = useCallback((summary: string) => {
-    setAppState((prev) => ({
-      ...prev,
-      nis2LastRuleCheckAt: new Date().toISOString(),
-      nis2RuleCheckSummary: summary,
-    }));
-  }, []);
+  const markNis2RuleChecked = useCallback(
+    (summary: string) => {
+      const nowIso = new Date().toISOString();
+      setAppState((prev) => {
+        pushRemoteMutation('/api/workspace/slice', 'PUT', {
+          moduleKey: 'metaTimestamps',
+          payload: {
+            legalLastCheckedAt: prev.legalLastCheckedAt,
+            nis2LastRuleCheckAt: nowIso,
+            nis2RuleCheckSummary: summary,
+            isoLastRuleCheckAt: prev.isoLastRuleCheckAt,
+            isoRuleCheckSummary: prev.isoRuleCheckSummary,
+            grantsLastRefreshedAt: prev.grantsLastRefreshedAt,
+          },
+        });
+        return {
+          ...prev,
+          nis2LastRuleCheckAt: nowIso,
+          nis2RuleCheckSummary: summary,
+        };
+      });
+    },
+    [pushRemoteMutation]
+  );
 
   const addAcademyCourse = useCallback(
     (input: {
       topic: AcademyTopic;
       title: string;
+      targetRoles?: string[];
       durationMinutes: number;
       summary: string;
       keyPoints: string[];
@@ -3033,6 +3582,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         id: `CRS-OWN-${Date.now().toString(36).toUpperCase()}`,
         topic: input.topic,
         title: cleanTitle,
+        targetRoles: input.targetRoles,
         durationMinutes: Math.max(3, input.durationMinutes),
         summary: input.summary.trim(),
         keyPoints: input.keyPoints.filter((k) => k.trim().length > 0),
@@ -3052,14 +3602,28 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const markIsoRuleChecked = useCallback(
     (summary: string, extraItems?: IsoChecklistItem[]) => {
+      const nowIso = new Date().toISOString();
       const existingIds = new Set(appState.isoChecklist.map((i) => i.id));
       const newOnes = (extraItems ?? []).filter((item) => !existingIds.has(item.id));
-      setAppState((prev) => ({
-        ...prev,
-        isoChecklist: newOnes.length > 0 ? [...prev.isoChecklist, ...newOnes] : prev.isoChecklist,
-        isoLastRuleCheckAt: new Date().toISOString(),
-        isoRuleCheckSummary: summary,
-      }));
+      setAppState((prev) => {
+        pushRemoteMutation('/api/workspace/slice', 'PUT', {
+          moduleKey: 'metaTimestamps',
+          payload: {
+            legalLastCheckedAt: prev.legalLastCheckedAt,
+            nis2LastRuleCheckAt: prev.nis2LastRuleCheckAt,
+            nis2RuleCheckSummary: prev.nis2RuleCheckSummary,
+            isoLastRuleCheckAt: nowIso,
+            isoRuleCheckSummary: summary,
+            grantsLastRefreshedAt: prev.grantsLastRefreshedAt,
+          },
+        });
+        return {
+          ...prev,
+          isoChecklist: newOnes.length > 0 ? [...prev.isoChecklist, ...newOnes] : prev.isoChecklist,
+          isoLastRuleCheckAt: nowIso,
+          isoRuleCheckSummary: summary,
+        };
+      });
       for (const item of newOnes) {
         pushRemoteMutation('/api/compliance/records', 'POST', {
           id: item.id,
@@ -3114,7 +3678,10 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const value = useMemo<LarContextValue>(
     () => ({
       activeProfile,
+      ownedStructures,
+      canEditStructure,
       switchProfile,
+      registerOwnerAccount,
       appState,
       browserOnline,
       simulatedOffline,
@@ -3144,6 +3711,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       addAgriturismo,
       saveReviewReply,
       addInstitutionalRecord,
+      updateInstitutionalCodeTables,
       addStaffShift,
       toggleStaffShiftStatus,
       recordAcademyCompletion,
@@ -3192,7 +3760,10 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }),
     [
       activeProfile,
+      ownedStructures,
+      canEditStructure,
       switchProfile,
+      registerOwnerAccount,
       appState,
       browserOnline,
       simulatedOffline,
@@ -3222,6 +3793,7 @@ export const LarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       addAgriturismo,
       saveReviewReply,
       addInstitutionalRecord,
+      updateInstitutionalCodeTables,
       addStaffShift,
       toggleStaffShiftStatus,
       recordAcademyCompletion,

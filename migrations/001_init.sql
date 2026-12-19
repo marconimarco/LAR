@@ -149,7 +149,7 @@ ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS suggested_wine_id TEXT NOT NULL 
 CREATE TABLE IF NOT EXISTS iso_audits (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   structure_id UUID NOT NULL REFERENCES structures(id) ON DELETE CASCADE,
-  iso_standard TEXT NOT NULL CHECK (iso_standard IN ('ISO_21401', 'ISO_22000', 'ISO_9001', 'ISO_14001')),
+  iso_standard TEXT NOT NULL CHECK (iso_standard IN ('ISO_21401', 'ISO_22000', 'ISO_9001', 'ISO_14001', 'ISO_22005', 'ISO_45001')),
   score INT NOT NULL CHECK (score >= 0 AND score <= 100),
   findings JSONB NOT NULL DEFAULT '{}'::jsonb,
   draft_manual TEXT NOT NULL DEFAULT '',
@@ -157,6 +157,10 @@ CREATE TABLE IF NOT EXISTS iso_audits (
   reviewed_at TIMESTAMPTZ NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE iso_audits DROP CONSTRAINT IF EXISTS iso_audits_iso_standard_check;
+ALTER TABLE iso_audits ADD CONSTRAINT iso_audits_iso_standard_check
+  CHECK (iso_standard IN ('ISO_21401', 'ISO_22000', 'ISO_9001', 'ISO_14001', 'ISO_22005', 'ISO_45001'));
 
 -- 6. Registro Prevalenza Agrituristica Regionale (L.R. 4/2009 Emilia-Romagna)
 CREATE TABLE IF NOT EXISTS prevalence_records (
@@ -283,6 +287,7 @@ CREATE POLICY rls_reservations_tenant ON reservations
   USING (
     current_setting('app.current_role', true) = 'admin'
     OR structure_id::text = current_setting('app.current_structure_id', true)
+    OR structure_id::text = ANY(string_to_array(COALESCE(current_setting('app.current_structure_ids', true), ''), ','))
     OR (
       current_setting('app.current_role', true) = 'guest'
       AND (
@@ -297,6 +302,7 @@ CREATE POLICY rls_menu_items_tenant ON menu_items
   USING (
     current_setting('app.current_role', true) IN ('admin', 'guest')
     OR structure_id::text = current_setting('app.current_structure_id', true)
+    OR structure_id::text = ANY(string_to_array(COALESCE(current_setting('app.current_structure_ids', true), ''), ','))
   );
 
 DROP POLICY IF EXISTS rls_iso_audits_tenant ON iso_audits;
@@ -304,6 +310,7 @@ CREATE POLICY rls_iso_audits_tenant ON iso_audits
   USING (
     current_setting('app.current_role', true) = 'admin'
     OR structure_id::text = current_setting('app.current_structure_id', true)
+    OR structure_id::text = ANY(string_to_array(COALESCE(current_setting('app.current_structure_ids', true), ''), ','))
   );
 
 DROP POLICY IF EXISTS rls_prevalence_records_tenant ON prevalence_records;
@@ -311,6 +318,7 @@ CREATE POLICY rls_prevalence_records_tenant ON prevalence_records
   USING (
     current_setting('app.current_role', true) = 'admin'
     OR structure_id::text = current_setting('app.current_structure_id', true)
+    OR structure_id::text = ANY(string_to_array(COALESCE(current_setting('app.current_structure_ids', true), ''), ','))
   );
 
 CREATE OR REPLACE VIEW v_tenant_reservations AS
@@ -318,6 +326,7 @@ SELECT r.*
 FROM reservations r
 WHERE current_setting('app.current_role', true) = 'admin'
    OR r.structure_id::text = current_setting('app.current_structure_id', true)
+   OR r.structure_id::text = ANY(string_to_array(COALESCE(current_setting('app.current_structure_ids', true), ''), ','))
    OR (
      current_setting('app.current_role', true) = 'guest'
      AND (
@@ -330,10 +339,12 @@ CREATE OR REPLACE VIEW v_tenant_iso_audits AS
 SELECT a.*
 FROM iso_audits a
 WHERE current_setting('app.current_role', true) = 'admin'
-   OR a.structure_id::text = current_setting('app.current_structure_id', true);
+   OR a.structure_id::text = current_setting('app.current_structure_id', true)
+   OR a.structure_id::text = ANY(string_to_array(COALESCE(current_setting('app.current_structure_ids', true), ''), ','));
 
 CREATE OR REPLACE VIEW v_tenant_prevalence_records AS
 SELECT p.*
 FROM prevalence_records p
 WHERE current_setting('app.current_role', true) = 'admin'
-   OR p.structure_id::text = current_setting('app.current_structure_id', true);
+   OR p.structure_id::text = current_setting('app.current_structure_id', true)
+   OR p.structure_id::text = ANY(string_to_array(COALESCE(current_setting('app.current_structure_ids', true), ''), ','));

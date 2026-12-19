@@ -192,8 +192,20 @@ export async function insertEnergyReading(item: EnergyReading): Promise<EnergyRe
   return { ...item, synced: true };
 }
 
-export async function listEnergyReadings(structureId?: string | null): Promise<EnergyReading[]> {
-  const res = structureId
+export async function listEnergyReadings(
+  structureFilter?: string | string[] | null
+): Promise<EnergyReading[]> {
+  const ids = Array.isArray(structureFilter)
+    ? structureFilter
+    : structureFilter
+      ? [structureFilter]
+      : null;
+
+  if (Array.isArray(structureFilter) && ids !== null && ids.length === 0) {
+    return [];
+  }
+
+  const res = ids
     ? await queryDb<{
         id: string;
         agriturismo_id: string;
@@ -214,9 +226,9 @@ export async function listEnergyReadings(structureId?: string | null): Promise<E
                 consumption_unit, kwh_consumed::text, kwh_produced_solar::text, kwh_shared_cer::text,
                 bill_total_eur::text, peak_alert, peak_note, recorded_at::text
          FROM energy_readings
-         WHERE agriturismo_id = $1
+         WHERE agriturismo_id = ANY($1::text[])
          ORDER BY recorded_at DESC`,
-        [structureId]
+        [ids]
       )
     : await queryDb<{
         id: string;

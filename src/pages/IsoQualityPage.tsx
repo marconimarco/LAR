@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  BookOpen,
   CheckCircle2,
   ClipboardCheck,
   Download,
@@ -22,30 +23,100 @@ import type {
   IsoStandardCode,
 } from '../types/lar';
 
-const STANDARD_META: Record<
-  IsoStandardCode,
-  { label: string; subtitle: string; focus: string }
-> = {
+interface StandardMetaInfo {
+  label: string;
+  subtitle: string;
+  focus: string;
+  whatToKnow: string;
+  mandatoryDocs: string[];
+  cadence: string;
+}
+
+const STANDARD_META: Record<IsoStandardCode, StandardMetaInfo> = {
   ISO_21401: {
     label: 'ISO 21401 · Sostenibilità',
-    subtitle: 'Sistema di gestione per la sostenibilità nelle strutture ricettive rurali',
+    subtitle: 'Sostenibilità ambientale, sociale ed economica per l’ospitalità rurale',
     focus: 'Collegata al bilancio Economia Circolare & mobilità dolce',
+    whatToKnow:
+      'Obbliga la struttura a misurare acqua, energia e rifiuti per ospite, favorire fornitori a filiera corta e coinvolgere ospiti e staff nella riduzione della plastica monouso.',
+    mandatoryDocs: [
+      'Politica di sostenibilità firmata e visibile agli ospiti',
+      'Registro consumi idrici, elettrici/termici e rifiuti (CER / Economia Circolare)',
+      'Piano annuale di riduzione monouso e promozione mobilità e-bike',
+    ],
+    cadence: 'Riesame semestrale indicatori + bilancio annuale',
   },
   ISO_22000: {
     label: 'ISO 22000 / HACCP',
-    subtitle: 'Sicurezza alimentare, catena del freddo, allergeni e tracciabilità lotti',
-    focus: 'Controlli cucina, cantina, caseificio e Menù QR',
+    subtitle: 'Sicurezza alimentare, catena del freddo, allergeni e rintracciabilità lotti',
+    focus: 'Cucina agrituristica, cantina, caseificio e Menù QR',
+    whatToKnow:
+      'Integra il manuale di autocontrollo HACCP con analisi dei rischi, controllo temperature celle frigo, gestione separata dei 14 allergeni (Reg. UE 1169/2011) e prova di ritiro lotto.',
+    mandatoryDocs: [
+      'Manuale HACCP aggiornato con schede CCP (cottura/abbattimento/celle)',
+      'Registro giornaliero temperature frigo/congelatori e sanificazioni',
+      'Schede allergeni allineate al Menù QR e attestati formazione alimentaristi',
+    ],
+    cadence: 'Controlli quotidiani frigo/pulizie + test richiamo annuale',
   },
   ISO_9001: {
     label: 'ISO 9001 · Qualità di Rete',
     subtitle: 'Processi uniformi di accoglienza, fornitori L.A.R. e continuità NIS2',
     focus: 'Standard consortile L.A.R. Emilia-Romagna',
+    whatToKnow:
+      'Standardizza accoglienza, gestione reclami/recensioni, qualifica dei fornitori e competenze del personale tramite manuali Academy e controlli periodici delle non conformità.',
+    mandatoryDocs: [
+      'Mappa processi struttura e registro Non Conformità / Azioni Correttive',
+      'Elenco fornitori critici qualificati (alimentari, lavanderia, software)',
+      'Registro formazione e quiz superati in Academy Interna',
+    ],
+    cadence: 'Audit interno e riesame della direzione almeno 1 volta l’anno',
+  },
+  ISO_14001: {
+    label: 'ISO 14001 · Gestione Ambientale',
+    subtitle: 'Controllo scarichi, fitofarmaci, rifiuti agricoli e prevenzione sversamenti',
+    focus: 'Cantina, stalla, officina mezzi e gestione risorse naturali',
+    whatToKnow:
+      'Richiede di identificare tutti gli impatti ambientali dell’azienda agricola (vasche reflui, cisterne gasolio, fitofarmaci, acque di lavaggio cantina) e fissare procedure anti-sversamento.',
+    mandatoryDocs: [
+      'Registro aspetti e impatti ambientali + scadenzario autorizzazioni (AUA/scarichi)',
+      'Formulari identificazione rifiuti (FIR) e registro carico/scarico rifiuti speciali',
+      'Kit e procedura di emergenza per sversamenti accidentali in azienda',
+    ],
+    cadence: 'Verifica trimestrale depositi/formulari + simulazione ambientale annuale',
+  },
+  ISO_22005: {
+    label: 'ISO 22005 · Tracciabilità Filiera',
+    subtitle: 'Rintracciabilità dal campo alla tavola e trasparenza origine materie prime',
+    focus: 'Integrazione con Registro Prevalenza L.R. 4/2009 & lotti venduti',
+    whatToKnow:
+      'Dimostra con precisione da quale appezzamento/allevamento proviene ogni ingrediente usato in cucina o venduto in bottega, collegando carico di campo, trasformazione e lotto finale.',
+    mandatoryDocs: [
+      'Disciplinare di filiera con elenco prodotti aziendali, consortili L.A.R. ed esterni',
+      'Quaderno di campagna e schede di lavorazione/imbottigliamento con codice lotto',
+      'Corrispondenza tra lotti in dispensa/bottega e fatture/DDT fornitori',
+    ],
+    cadence: 'Registrazione per ogni lotto prodotto + controllo incrociato trimestrale',
+  },
+  ISO_45001: {
+    label: 'ISO 45001 · Sicurezza Lavoro (D.Lgs. 81/08)',
+    subtitle: 'Salute e sicurezza in stalla, vigna, cucina e movimentazione trattori',
+    focus: 'Collegata a Scadenze Mezzi, DPI e Modalità Emergenza',
+    whatToKnow:
+      'Organizza la prevenzione infortuni in agriturismo: DVR aggiornato, consegna e verifica dei DPI, abilitazioni patentini (trattore, fitofarmaci, muletti) e gestione emergenze antincendio/primo soccorso.',
+    mandatoryDocs: [
+      'DVR (Documento Valutazione Rischi) aggiornato per aree agricole e cucina',
+      'Verbali consegna DPI e registro controlli periodici trattori, scale ed estintori',
+      'Attestati addetti primo soccorso, antincendio e patentini attrezzature',
+    ],
+    cadence: 'Controllo scadenze mensile + prova evacuazione/formazione annuale',
   },
 };
 
 export const IsoQualityPage: React.FC = () => {
   const {
     activeProfile,
+    ownedStructures,
     appState,
     isOnline,
     updateIsoChecklistItem,
@@ -53,10 +124,26 @@ export const IsoQualityPage: React.FC = () => {
     markIsoRuleChecked,
   } = useLar();
 
+  const structureOptions =
+    activeProfile.role === 'member' && ownedStructures.length > 0
+      ? ownedStructures
+      : appState.agriturismi;
+  const isMemberLocked = activeProfile.role === 'member' && structureOptions.length <= 1;
+
   const [selectedStandard, setSelectedStandard] = useState<IsoStandardCode>('ISO_21401');
   const [selectedStructureId, setSelectedStructureId] = useState<string>(
-    activeProfile.structureId ?? appState.agriturismi[0]?.id ?? 'agri-podere-sg'
+    structureOptions[0]?.id ?? activeProfile.structureId ?? appState.agriturismi[0]?.id ?? 'agri-podere-sg'
   );
+
+  useEffect(() => {
+    if (!structureOptions.some((s) => s.id === selectedStructureId)) {
+      const nextId = structureOptions[0]?.id ?? appState.agriturismi[0]?.id ?? '';
+      if (nextId) {
+        setSelectedStructureId(nextId);
+      }
+    }
+  }, [selectedStructureId, structureOptions, appState.agriturismi]);
+
   const [loadingAi, setLoadingAi] = useState(false);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
   const [generatedReport, setGeneratedReport] = useState<IsoAuditAiReport | null>(null);
@@ -70,7 +157,8 @@ export const IsoQualityPage: React.FC = () => {
   const [savedNoteId, setSavedNoteId] = useState<string | null>(null);
 
   const selectedStructure =
-    appState.agriturismi.find((a) => a.id === selectedStructureId) ?? appState.agriturismi[0];
+    structureOptions.find((a) => a.id === selectedStructureId) ??
+    appState.agriturismi[0];
 
   const standardItems = useMemo(
     () => appState.isoChecklist.filter((item) => item.standard === selectedStandard),
@@ -93,19 +181,30 @@ export const IsoQualityPage: React.FC = () => {
     return { totalKg, totalCo2Kg, circularSharePct, isoPoints };
   }, [appState.circularEntries]);
 
-  const checklistScorePct = useMemo(() => {
-    if (standardItems.length === 0) return 0;
-    const earned = standardItems.reduce((sum, item) => {
-      if (item.status === 'conforme') return sum + 1;
-      if (item.status === 'parziale') return sum + 0.5;
-      return sum;
-    }, 0);
-    const basePct = Math.round((earned / standardItems.length) * 100);
-    if (selectedStandard === 'ISO_21401' && circularMetrics.totalKg > 0) {
-      return Math.min(100, Math.round(basePct * 0.85 + (circularMetrics.isoPoints / 100) * 15));
-    }
-    return basePct;
-  }, [circularMetrics.isoPoints, circularMetrics.totalKg, selectedStandard, standardItems]);
+  const scoreByStandard = useMemo(() => {
+    const map = {} as Record<IsoStandardCode, number>;
+    (Object.keys(STANDARD_META) as IsoStandardCode[]).forEach((code) => {
+      const items = appState.isoChecklist.filter((item) => item.standard === code);
+      if (items.length === 0) {
+        map[code] = 0;
+        return;
+      }
+      const earned = items.reduce((sum, item) => {
+        if (item.status === 'conforme') return sum + 1;
+        if (item.status === 'parziale') return sum + 0.5;
+        return sum;
+      }, 0);
+      const basePct = Math.round((earned / items.length) * 100);
+      if (code === 'ISO_21401' && circularMetrics.totalKg > 0) {
+        map[code] = Math.min(100, Math.round(basePct * 0.85 + (circularMetrics.isoPoints / 100) * 15));
+      } else {
+        map[code] = basePct;
+      }
+    });
+    return map;
+  }, [appState.isoChecklist, circularMetrics.isoPoints, circularMetrics.totalKg]);
+
+  const checklistScorePct = scoreByStandard[selectedStandard] ?? 0;
 
   const handleRunAiAudit = async () => {
     setLoadingAi(true);
@@ -119,6 +218,13 @@ export const IsoQualityPage: React.FC = () => {
         : checklistScorePct >= 65
           ? 'Azioni Correttive Richieste'
           : 'Non Conforme';
+
+    const defaultOwner =
+      selectedStandard === 'ISO_22000'
+        ? 'Staff Cucina & Titolare'
+        : selectedStandard === 'ISO_45001'
+          ? 'Datore di Lavoro / RSPP'
+          : 'Titolare Associato';
 
     const fallbackReport: IsoAuditAiReport = {
       standard: selectedStandard,
@@ -142,12 +248,12 @@ export const IsoQualityPage: React.FC = () => {
               action: `Completare evidenza per ${item.clause} (${item.evidenceHint})${
                 item.notes ? ` — Nota: ${item.notes}` : ''
               }`,
-              ownerRole: selectedStandard === 'ISO_22000' ? 'Staff Cucina & Titolare' : 'Titolare Associato',
+              ownerRole: defaultOwner,
             }))
           : [
               {
                 priority: 'Bassa',
-                action: 'Mantenere il riesame trimestrale della direzione e aggiornare i quiz Academy Interna.',
+                action: 'Mantenere il riesame periodico della direzione e aggiornare i quiz Academy Interna.',
                 ownerRole: 'Responsabile Qualità Rete L.A.R.',
               },
             ],
@@ -174,7 +280,11 @@ export const IsoQualityPage: React.FC = () => {
           content:
             selectedStandard === 'ISO_21401'
               ? `Il bilancio circolare registra ${circularMetrics.totalKg} kg di scarti valorizzati (${circularMetrics.circularSharePct}% a recupero interno o scambio tra soci L.A.R.) con ${circularMetrics.totalCo2Kg} kg CO₂e evitati.`
-              : `Tutti i registri operativi offline (lar-sync-queue) e gli attestati Academy Interna confluiscono nel riesame periodico del titolare con validazione umana obbligatoria.`,
+              : `Documentazione di riferimento (${STANDARD_META[selectedStandard].cadence}):\n${STANDARD_META[
+                  selectedStandard
+                ].mandatoryDocs
+                  .map((d) => `• ${d}`)
+                  .join('\n')}`,
         },
       ],
     };
@@ -288,6 +398,33 @@ Restituisci ESCLUSIVAMENTE un oggetto JSON valido con schema:
         evidenceHint: 'Registro quiz superati in Academy Interna L.A.R.',
         status: 'parziale',
       },
+      {
+        id: 'iso-14001-4',
+        standard: 'ISO_14001',
+        clause: '8.2 · Prevenzione sversamenti & gestione acque cantina/campagna',
+        requirement:
+          'Disponibilità kit assorbenti vicino a cisterne gasolio/fitofarmaci e controllo vasche prima pioggia.',
+        evidenceHint: 'Verbale ispezione depositi agricoli e registro manutenzioni impianti',
+        status: 'parziale',
+      },
+      {
+        id: 'iso-22005-4',
+        standard: 'ISO_22005',
+        clause: '6.3 · Riconciliazione bilancio massa e prova tracciabilità (4h)',
+        requirement:
+          'Verifica trimestrale a campione della tracciabilità monte/valle di un lotto venduto in meno di 4 ore.',
+        evidenceHint: 'Report simulazione rintracciabilità lotto collegato a Registro Prevalenza',
+        status: 'parziale',
+      },
+      {
+        id: 'iso-45001-5',
+        standard: 'ISO_45001',
+        clause: '8.1.4 · Sicurezza terzisti, lavoratori stagionali & emergenze aziendali',
+        requirement:
+          'Consegna informativa rischi aziendali a operai stagionali/manutentori e verifica prova evacuazione.',
+        evidenceHint: 'Moduli informativa sicurezza firmati e checklist Modalità Emergenza',
+        status: 'parziale',
+      },
     ];
 
     const missingClauses = candidateClauses.filter(
@@ -298,19 +435,19 @@ Restituisci ESCLUSIVAMENTE un oggetto JSON valido con schema:
     );
 
     const result = await callAI({
-      prompt: `Verifica gli aggiornamenti normativi 2025/2026 applicabili ad agriturismi italiani per ISO 21401 (sostenibilità ricettiva), ISO 22000/HACCP e ISO 9001. Riassumi in massimo 2 frasi pratiche cosa controllare in struttura.`,
+      prompt: `Verifica gli aggiornamenti normativi 2025/2026 applicabili ad agriturismi italiani per ISO 21401, ISO 22000/HACCP, ISO 9001, ISO 14001 (ambiente), ISO 22005 (tracciabilità filiera) e ISO 45001 (sicurezza lavoro). Riassumi in massimo 2 frasi pratiche cosa controllare in struttura.`,
       systemInstruction:
-        'Sei un Lead Auditor ISO per ospitalità rurale e filiera agroalimentare. Rispondi in italiano chiaro, massimo 45 parole.',
+        'Sei un Lead Auditor ISO per ospitalità rurale e filiera agroalimentare. Rispondi in italiano chiaro, massimo 50 parole.',
       isOnline,
       fallbackGenerator: () =>
-        'Checklist allineate alle revisioni 2026: focus su riduzione plastica/mobilità e-bike (ISO 21401), allineamento allergeni digitali Reg. UE 1169/2011 (ISO 22000) e formazione continua staff in Academy (ISO 9001).',
+        'Checklist allineate alle 6 norme 2026: focus su plastica/e-bike (ISO 21401), allergeni Menù QR (ISO 22000), Academy (ISO 9001), kit anti-sversamento (ISO 14001), bilancio massa lotti in 4h (ISO 22005) e informativa stagionali (ISO 45001).',
     });
 
     markIsoRuleChecked(result.text, missingClauses);
     setIsoUpdateBanner(
       missingClauses.length > 0
-        ? `Checklist ISO aggiornata: aggiunte ${missingClauses.length} nuove clausole operative alle norme ISO 21401, 22000 e 9001.`
-        : 'Tutte le clausole ISO 21401, 22000 e 9001 sono già aggiornate alla versione più recente.'
+        ? `Checklist ISO aggiornata: aggiunte ${missingClauses.length} nuove clausole operative alle 6 norme.`
+        : 'Tutte le clausole delle 6 normative ISO (21401, 22000, 9001, 14001, 22005, 45001) sono già aggiornate.'
     );
     setCheckingIsoUpdates(false);
   };
@@ -342,6 +479,8 @@ Restituisci ESCLUSIVAMENTE un oggetto JSON valido con schema:
     URL.revokeObjectURL(url);
   };
 
+  const activeMeta = STANDARD_META[selectedStandard];
+
   return (
     <div className="space-y-8">
       <ComplianceHubNav />
@@ -349,13 +488,13 @@ Restituisci ESCLUSIVAMENTE un oggetto JSON valido con schema:
       <div className="flex flex-col justify-between gap-4 border-b border-[#e4dfd5] pb-5 lg:flex-row lg:items-end">
         <div>
           <p className="text-xs font-medium text-[#b85d3b]">
-            Modulo C · Sistema Qualità Consortile L.A.R.
+            Modulo C · Sistema Qualità &amp; Normative Agriturismo (6 Standard ISO)
           </p>
           <h1 className="mt-1 font-serif text-3xl font-semibold text-[#1f261e]">
-            Assistente ISO &amp; Qualità di Rete
+            Audit ISO &amp; Manuali Operativi
           </h1>
           <p className="mt-1 text-sm text-[#596157]">
-            Audit guidato per ISO 21401, ISO 22000/HACCP e ISO 9001 con schema JSON, note verificate e aggiornamento continuo delle checklist.
+            Controllo pratico per ISO 21401, ISO 22000/HACCP, ISO 9001, ISO 14001 (Ambiente), ISO 22005 (Filiera) e ISO 45001 (Sicurezza Lavoro).
           </p>
         </div>
 
@@ -363,10 +502,10 @@ Restituisci ESCLUSIVAMENTE un oggetto JSON valido con schema:
           aria-label="Struttura oggetto di audit"
           value={selectedStructureId}
           onChange={(e) => setSelectedStructureId(e.target.value)}
-          disabled={activeProfile.role === 'member' && Boolean(activeProfile.structureId)}
+          disabled={isMemberLocked}
           className="rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs font-medium text-[#1f261e] disabled:opacity-75"
         >
-          {appState.agriturismi.map((agri) => (
+          {structureOptions.map((agri) => (
             <option key={agri.id} value={agri.id}>
               {agri.name} ({agri.province})
             </option>
@@ -381,12 +520,12 @@ Restituisci ESCLUSIVAMENTE un oggetto JSON valido con schema:
             <div className="flex items-center gap-2">
               <ClipboardCheck className="h-4 w-4 text-[#2e5a27]" />
               <h2 className="font-serif text-base font-semibold text-[#1f261e]">
-                Aggiornamento Normative ISO 21401 · ISO 22000 · ISO 9001
+                Aggiornamento Normative ISO 21401 · 22000 · 9001 · 14001 · 22005 · 45001
               </h2>
             </div>
             <p className="text-xs text-[#596157]">
               {appState.isoRuleCheckSummary ??
-                'Verifica le revisioni recenti delle norme ISO per allineare le checklist di tutte le strutture L.A.R.'}
+                'Verifica le revisioni recenti delle 6 norme ISO per mantenere allineate le checklist operative di tutte le strutture.'}
             </p>
             {appState.isoLastRuleCheckAt && (
               <p className="font-mono text-[11px] text-[#2e5a27]">
@@ -413,38 +552,12 @@ Restituisci ESCLUSIVAMENTE un oggetto JSON valido con schema:
         )}
       </section>
 
-      {/* Percorso Guidato 3 Passi + Nota Ente Certificatore */}
-      <section className="rounded-2xl border border-[#e4dfd5] bg-white p-5 space-y-3">
-        <div className="grid gap-3 md:grid-cols-3">
-          <div className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3.5 text-xs">
-            <p className="font-mono font-semibold text-[#2e5a27]">01. Scegli la norma</p>
-            <p className="mt-1 text-[#596157]">
-              Seleziona ISO 21401 (sostenibilità), ISO 22000 (HACCP) o ISO 9001 (processi di rete).
-            </p>
-          </div>
-          <div className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3.5 text-xs">
-            <p className="font-mono font-semibold text-[#2e5a27]">02. Verifica requisiti &amp; note</p>
-            <p className="mt-1 text-[#596157]">
-              Aggiorna stato Conforme / Parziale / Non conforme e annota le evidenze trovate in azienda.
-            </p>
-          </div>
-          <div className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-3.5 text-xs">
-            <p className="font-mono font-semibold text-[#b85d3b]">03. Genera Pre-Audit &amp; Manuale</p>
-            <p className="mt-1 text-[#596157]">
-              Ottieni il piano azioni correttive e la bozza manuale scaricabile (.md) prima dell’audit ufficiale.
-            </p>
-          </div>
-        </div>
-        <p className="text-[11px] text-[#596157]">
-          <strong>Avviso trasparenza:</strong> questo modulo supporta il pre-audit interno e la stesura delle bozze documentali; la certificazione legale è rilasciata esclusivamente da un Ente Terzo accreditato.
-        </p>
-      </section>
-
-      {/* Selettore Standard ISO */}
-      <div className="grid gap-4 md:grid-cols-3">
+      {/* Selettore Standard ISO (6 Norme) */}
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {(Object.keys(STANDARD_META) as IsoStandardCode[]).map((code) => {
           const meta = STANDARD_META[code];
           const active = selectedStandard === code;
+          const pct = scoreByStandard[code] ?? 0;
           return (
             <button
               key={code}
@@ -460,13 +573,55 @@ Restituisci ESCLUSIVAMENTE un oggetto JSON valido con schema:
                   : 'border-[#e4dfd5] bg-white hover:bg-[#faf8f5]'
               }`}
             >
-              <p className="font-serif text-lg font-semibold text-[#1f261e]">{meta.label}</p>
+              <div className="flex items-start justify-between gap-2">
+                <p className="font-serif text-base font-semibold text-[#1f261e]">{meta.label}</p>
+                <span className="rounded bg-white/90 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-[#2e5a27] border border-[#2e5a27]/20">
+                  {pct}%
+                </span>
+              </div>
               <p className="mt-1 text-xs leading-relaxed text-[#596157]">{meta.subtitle}</p>
               <p className="mt-2 text-[11px] font-medium text-[#b85d3b]">{meta.focus}</p>
             </button>
           );
         })}
       </div>
+
+      {/* Guida Operativa Pratica per il Proprietario */}
+      <section className="rounded-2xl border border-[#e4dfd5] bg-white p-6 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#e4dfd5] pb-3">
+          <div className="flex items-center gap-2">
+            <BookOpen className="h-4 w-4 text-[#b85d3b]" />
+            <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
+              Guida Pratica · Cosa richiede {activeMeta.label} al tuo agriturismo
+            </h2>
+          </div>
+          <span className="rounded-lg bg-[#faf8f5] px-3 py-1 text-[11px] font-medium text-[#2e5a27] border border-[#e4dfd5]">
+            Cadenza controlli: {activeMeta.cadence}
+          </span>
+        </div>
+
+        <div className="grid gap-6 md:grid-cols-12">
+          <div className="md:col-span-6 space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-[#596157]">
+              In parole semplici
+            </p>
+            <p className="text-sm leading-relaxed text-[#1f261e]">{activeMeta.whatToKnow}</p>
+            <p className="text-[11px] text-[#596157]">
+              <strong>Nota trasparenza:</strong> questo strumento prepara i registri e la bozza manuale per l’audit; la certificazione ufficiale è rilasciata esclusivamente da un Ente Terzo accreditato.
+            </p>
+          </div>
+          <div className="md:col-span-6 rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-4 space-y-2">
+            <p className="text-xs font-semibold text-[#2e5a27]">
+              Documenti e registri obbligatori da tenere pronti:
+            </p>
+            <ul className="list-disc space-y-1.5 pl-4 text-xs leading-relaxed text-[#1f261e]">
+              {activeMeta.mandatoryDocs.map((doc) => (
+                <li key={doc}>{doc}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </section>
 
       {/* Collegamento live Bilancio Circolare -> ISO 21401 */}
       {selectedStandard === 'ISO_21401' && (
@@ -500,7 +655,7 @@ Restituisci ESCLUSIVAMENTE un oggetto JSON valido con schema:
             <div className="flex items-center gap-2">
               <ClipboardCheck className="h-4 w-4 text-[#2e5a27]" />
               <h2 className="font-serif text-lg font-semibold text-[#1f261e]">
-                Checklist Verifica ({STANDARD_META[selectedStandard].label})
+                Checklist Verifica ({activeMeta.label})
               </h2>
             </div>
             <span className="rounded-lg bg-[#eef3ec] px-2.5 py-1 font-mono text-sm font-semibold tabular-nums text-[#2e5a27]">

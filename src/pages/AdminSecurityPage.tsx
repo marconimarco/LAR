@@ -86,6 +86,9 @@ export const AdminSecurityPage: React.FC = () => {
   const [newName, setNewName] = useState('');
   const [newRole, setNewRole] = useState<UserRole>('member');
   const [newStructureId, setNewStructureId] = useState(appState.agriturismi[0]?.id ?? '');
+  const [newStructureIds, setNewStructureIds] = useState<string[]>(() =>
+    appState.agriturismi[0]?.id ? [appState.agriturismi[0].id] : []
+  );
   const [newTwoFactorRequired, setNewTwoFactorRequired] = useState(true);
   const [createUserStatus, setCreateUserStatus] = useState<{
     ok: boolean;
@@ -131,6 +134,16 @@ export const AdminSecurityPage: React.FC = () => {
     setCreateUserStatus(null);
     setCreatingUser(true);
     try {
+      const resolvedStructureIds =
+        newRole === 'member'
+          ? newStructureIds.length > 0
+            ? newStructureIds
+            : newStructureId
+            ? [newStructureId]
+            : []
+          : newRole === 'staff' && newStructureId
+          ? [newStructureId]
+          : [];
       const res = await apiFetchJson<AdminUserRow>('/api/admin/users', {
         method: 'POST',
         body: JSON.stringify({
@@ -138,7 +151,8 @@ export const AdminSecurityPage: React.FC = () => {
           password: newPassword,
           name: newName.trim(),
           role: newRole,
-          structureId: newRole === 'member' || newRole === 'staff' ? newStructureId || null : null,
+          structureId: resolvedStructureIds[0] ?? null,
+          structureIds: resolvedStructureIds,
           twoFactorRequired: newTwoFactorRequired,
         }),
       });
@@ -439,7 +453,44 @@ export const AdminSecurityPage: React.FC = () => {
             </div>
           </div>
 
-          {(newRole === 'member' || newRole === 'staff') && (
+          {newRole === 'member' && (
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-[#1f261e]">
+                Strutture associate al Titolare (seleziona 1 o più agriturismi)
+              </label>
+              <div className="grid max-h-40 gap-2 overflow-y-auto rounded-lg border border-[#e4dfd5] bg-[#faf8f5] p-3 sm:grid-cols-2">
+                {appState.agriturismi.map((a) => {
+                  const checked = newStructureIds.includes(a.id);
+                  return (
+                    <label
+                      key={a.id}
+                      className="flex items-center gap-2 text-xs text-[#1f261e] cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setNewStructureIds((prev) =>
+                              prev.includes(a.id) ? prev : [...prev, a.id]
+                            );
+                          } else {
+                            setNewStructureIds((prev) => prev.filter((id) => id !== a.id));
+                          }
+                        }}
+                        className="h-3.5 w-3.5 accent-[#2e5a27]"
+                      />
+                      <span>
+                        {a.name} ({a.province})
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {newRole === 'staff' && (
             <div>
               <label className="block text-xs font-medium text-[#1f261e]">
                 Struttura associata

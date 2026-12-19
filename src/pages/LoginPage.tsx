@@ -7,16 +7,21 @@ import {
   Lock,
   LogOut,
   Mail,
+  Plus,
   ShieldCheck,
   Sprout,
+  Trash2,
   UserCheck,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { getDefaultRouteForRole } from '../config/rbac';
 import { useAuth } from '../context/AuthContext';
 import { useLar } from '../context/LarContext';
+import { ITALIAN_REGIONS } from '../data/italyRegionsMap';
 import { DEMO_PROFILES } from '../data/seedData';
+import { apiFetchJson } from '../services/apiClient';
 import type { UserRole } from '../types/lar';
 import { withBasePath } from '../utils/assetUrl';
 
@@ -27,8 +32,28 @@ const ROLE_ICONS: Record<UserRole, React.ReactNode> = {
   guest: <Users className="h-5 w-5 text-[#596157]" />,
 };
 
+interface DraftStructureForm {
+  name: string;
+  region: string;
+  province: string;
+  municipality: string;
+  roomsTotal: number;
+  pricePerNightEur: number;
+  description: string;
+}
+
+const createEmptyStructureDraft = (): DraftStructureForm => ({
+  name: '',
+  region: 'Emilia-Romagna',
+  province: 'BO',
+  municipality: '',
+  roomsTotal: 5,
+  pricePerNightEur: 120,
+  description: '',
+});
+
 export const LoginPage: React.FC = () => {
-  const { activeProfile, switchProfile } = useLar();
+  const { activeProfile, switchProfile, registerOwnerAccount } = useLar();
   const {
     user,
     isFirebaseConfigured,
@@ -43,16 +68,34 @@ export const LoginPage: React.FC = () => {
   } = useAuth();
   const navigate = useNavigate();
 
+  const [authTab, setAuthTab] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [authFeedback, setAuthFeedback] = useState<{ ok: boolean; message: string } | null>(null);
 
+  // Stato registrazione nuovo proprietario (1 o più agriturismi)
+  const [regFullName, setRegFullName] = useState('');
+  const [regEmail, setRegEmail] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [regCountMode, setRegCountMode] = useState<'single' | 'multi'>('single');
+  const [regStructures, setRegStructures] = useState<DraftStructureForm[]>([
+    createEmptyStructureDraft(),
+  ]);
+
   const handleSelectDemoProfile = (profileId: string, role: UserRole) => {
     enableDemoMode();
     switchProfile(profileId);
     navigate(getDefaultRouteForRole(role));
+  };
+
+  const resolveSignedInRole = async (fallbackRole: UserRole): Promise<UserRole> => {
+    const meRes = await apiFetchJson<{ role?: UserRole }>('/api/users/me');
+    if (meRes.ok && meRes.data?.role) {
+      return meRes.data.role;
+    }
+    return fallbackRole;
   };
 
   const handleEmailLogin = async (event: React.FormEvent) => {
@@ -63,7 +106,83 @@ export const LoginPage: React.FC = () => {
       const res = await login(email, password);
       setAuthFeedback({ ok: res.ok, message: res.message });
       if (res.ok) {
-        navigate(getDefaultRouteForRole(activeProfile.role));
+        const targetRole = await resolveSignedInRole(activeProfile.role);
+        navigate(getDefaultRouteForRole(targetRole));
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSwitchRegMode = (mode: 'single' | 'multi') => {
+    setRegCountMode(mode);
+    if (mode === 'single') {
+      setRegStructures((prev) => [prev[0] ?? createEmptyStructureDraft()]);
+    } else {
+      setRegStructures((prev) =>
+        prev.length >= 2 ? prev : [prev[0] ?? createEmptyStructureDraft(), createEmptyStructureDraft()]
+      );
+    }
+  };
+
+  const handleUpdateRegStructure = (
+    idx: number,
+    patch: Partial<DraftStructureForm>
+  ) => {
+    setRegStructures((prev) =>
+      prev.map((item, i) => (i === idx ? { ...item, ...patch } : item))
+    );
+  };
+
+  const handleOwnerRegistration = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setAuthFeedback(null);
+    if (!regFullName.trim() || !regEmail.trim()) {
+      setAuthFeedback({ ok: false, message: 'Inserisci nome completo ed email.' });
+      return;
+    }
+    if (isFirebaseConfigured && regPassword.length < 8) {
+      setAuthFeedback({
+        ok: false,
+        message: 'La password deve avere almeno 8 caratteri per l’account Firebase/Neon.',
+      });
+      return;
+    }
+    const validStructures = regStructures.filter(
+      (s) => s.name.trim() && s.municipality.trim()
+    );
+    if (validStructures.length === 0) {
+      setAuthFeedback({
+        ok: false,
+        message: 'Compila nome e comune di almeno un agriturismo.',
+      });
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await registerOwnerAccount({
+        fullName: regFullName.trim(),
+        email: regEmail.trim(),
+        password: regPassword || undefined,
+        structures: validStructures.map((s) => ({
+          name: s.name.trim(),
+          region: s.region,
+          province: s.province.trim().toUpperCase() || 'BO',
+          municipality: s.municipality.trim(),
+          roomsTotal: Math.max(1, Number(s.roomsTotal) || 4),
+          pricePerNightEur: Math.max(30, Number(s.pricePerNightEur) || 110),
+          description:
+            s.description.trim() ||
+            `Agriturismo associato L.A.R. a ${s.municipality.trim()}, ospitalità rurale e filiera corta.`,
+        })),
+        demoOnly: !isFirebaseConfigured,
+      });
+      setAuthFeedback(res);
+      if (res.ok) {
+        if (!isFirebaseConfigured) {
+          enableDemoMode();
+        }
+        navigate('/dashboard');
       }
     } finally {
       setSubmitting(false);
@@ -79,7 +198,8 @@ export const LoginPage: React.FC = () => {
       setAuthFeedback({ ok: res.ok, message: res.message });
       if (res.ok) {
         setTotpCode('');
-        navigate(getDefaultRouteForRole(activeProfile.role));
+        const targetRole = await resolveSignedInRole(activeProfile.role);
+        navigate(getDefaultRouteForRole(targetRole));
       }
     } finally {
       setSubmitting(false);
@@ -106,10 +226,10 @@ export const LoginPage: React.FC = () => {
               L.A.R. – Liberi Agriturismi in Rete · San Giorgio di Piano (BO)
             </p>
             <h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight text-[#1f261e] sm:text-4xl">
-              Accesso Rete L.A.R. (Email/Password + 2FA TOTP)
+              Accesso Rete L.A.R. &amp; Registrazione Titolari
             </h1>
             <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[#596157]">
-              Autenticazione gestita tramite Firebase Email/Password con secondo fattore TOTP. Nessun login social o Google Sign-In è abilitato a tutela dei dati consortili.
+              Autenticazione gestita tramite Firebase Email/Password con secondo fattore TOTP e sincronizzazione Neon PostgreSQL. I proprietari possono registrare subito uno o più agriturismi collegati allo stesso account.
             </p>
           </div>
 
@@ -120,8 +240,42 @@ export const LoginPage: React.FC = () => {
             </div>
           )}
 
-          {/* Accesso Firebase Email / Password & TOTP */}
-          <div className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-5">
+          {/* Accesso o Registrazione Nuovo Proprietario (1 o più agriturismi) */}
+          <div className="rounded-xl border border-[#e4dfd5] bg-[#faf8f5] p-5 space-y-4">
+            {!user && !mfaPending && (
+              <div className="flex gap-1 rounded-xl border border-[#e4dfd5] bg-white p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthTab('login');
+                    setAuthFeedback(null);
+                  }}
+                  className={`flex-1 rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
+                    authTab === 'login'
+                      ? 'bg-[#2e5a27] text-[#faf8f5]'
+                      : 'text-[#596157] hover:bg-[#f3efe8]'
+                  }`}
+                >
+                  Accedi con Email/Password
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthTab('register');
+                    setAuthFeedback(null);
+                  }}
+                  className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
+                    authTab === 'register'
+                      ? 'bg-[#b85d3b] text-[#faf8f5]'
+                      : 'text-[#596157] hover:bg-[#f3efe8]'
+                  }`}
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  Registra Proprietario Agriturismo
+                </button>
+              </div>
+            )}
+
             {user ? (
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
@@ -175,7 +329,7 @@ export const LoginPage: React.FC = () => {
                   </button>
                 </div>
               </form>
-            ) : (
+            ) : authTab === 'login' ? (
               <form onSubmit={handleEmailLogin} className="space-y-3.5">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
@@ -223,6 +377,242 @@ export const LoginPage: React.FC = () => {
                     className="text-xs font-medium text-[#b85d3b] hover:underline"
                   >
                     Password dimenticata? Invia link di reset
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleOwnerRegistration} className="space-y-4">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="block text-xs font-medium text-[#1f261e]">Nome Titolare *</label>
+                    <input
+                      required
+                      type="text"
+                      value={regFullName}
+                      onChange={(e) => setRegFullName(e.target.value)}
+                      placeholder="Es. Marco Bellini"
+                      className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#1f261e]">Email Titolare *</label>
+                    <input
+                      required
+                      type="email"
+                      value={regEmail}
+                      onChange={(e) => setRegEmail(e.target.value)}
+                      placeholder="titolare@podere.it"
+                      className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#1f261e]">
+                      Password {isFirebaseConfigured ? '(min. 8 car.) *' : '(opzionale in Demo)'}
+                    </label>
+                    <input
+                      type="password"
+                      required={isFirebaseConfigured}
+                      minLength={isFirebaseConfigured ? 8 : undefined}
+                      value={regPassword}
+                      onChange={(e) => setRegPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="mt-1 w-full rounded-lg border border-[#e4dfd5] bg-white px-3 py-2 text-xs"
+                    />
+                  </div>
+                </div>
+
+                {/* Domanda: 1 o più agriturismi */}
+                <div className="rounded-xl border border-[#e4dfd5] bg-white p-3.5 space-y-2">
+                  <label className="block text-xs font-semibold text-[#1f261e]">
+                    Quanti agriturismi gestisci con questo profilo?
+                  </label>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchRegMode('single')}
+                      className={`rounded-lg border px-3 py-2 text-left text-xs font-medium transition-colors ${
+                        regCountMode === 'single'
+                          ? 'border-[#2e5a27] bg-[#eef3ec] text-[#2e5a27]'
+                          : 'border-[#e4dfd5] bg-[#faf8f5] text-[#596157]'
+                      }`}
+                    >
+                      1 Agriturismo (struttura singola)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchRegMode('multi')}
+                      className={`rounded-lg border px-3 py-2 text-left text-xs font-medium transition-colors ${
+                        regCountMode === 'multi'
+                          ? 'border-[#2e5a27] bg-[#eef3ec] text-[#2e5a27]'
+                          : 'border-[#e4dfd5] bg-[#faf8f5] text-[#596157]'
+                      }`}
+                    >
+                      Più agriturismi (2 o più tenute)
+                    </button>
+                  </div>
+                </div>
+
+                {/* Schede agriturismi da collegare */}
+                <div className="space-y-3">
+                  {regStructures.map((st, idx) => {
+                    const regObj = ITALIAN_REGIONS.find((r) => r.name === st.region);
+                    return (
+                      <div
+                        key={idx}
+                        className="rounded-xl border border-[#e4dfd5] bg-white p-3.5 space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[#b85d3b]">
+                            Agriturismo #{idx + 1}
+                          </span>
+                          {regCountMode === 'multi' && regStructures.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRegStructures((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="inline-flex items-center gap-1 text-[11px] text-[#94482c] hover:underline"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              Rimuovi
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="grid gap-2.5 sm:grid-cols-3">
+                          <input
+                            required
+                            type="text"
+                            placeholder="Nome Agriturismo *"
+                            value={st.name}
+                            onChange={(e) =>
+                              handleUpdateRegStructure(idx, { name: e.target.value })
+                            }
+                            className="rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-2.5 py-1.5 text-xs"
+                          />
+                          <select
+                            aria-label={`Regione struttura ${idx + 1}`}
+                            value={st.region}
+                            onChange={(e) => {
+                              const nextReg = ITALIAN_REGIONS.find(
+                                (r) => r.name === e.target.value
+                              );
+                              handleUpdateRegStructure(idx, {
+                                region: e.target.value,
+                                province: nextReg?.provinces[0]?.code ?? st.province,
+                              });
+                            }}
+                            className="rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-2.5 py-1.5 text-xs"
+                          >
+                            {ITALIAN_REGIONS.map((r) => (
+                              <option key={r.id} value={r.name}>
+                                {r.name}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            aria-label={`Provincia struttura ${idx + 1}`}
+                            value={st.province}
+                            onChange={(e) =>
+                              handleUpdateRegStructure(idx, { province: e.target.value })
+                            }
+                            className="rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-2.5 py-1.5 text-xs"
+                          >
+                            {(regObj?.provinces ?? []).map((p) => (
+                              <option key={p.code} value={p.code}>
+                                {p.name} ({p.code})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="grid gap-2.5 sm:grid-cols-3">
+                          <input
+                            required
+                            type="text"
+                            placeholder="Comune *"
+                            value={st.municipality}
+                            onChange={(e) =>
+                              handleUpdateRegStructure(idx, { municipality: e.target.value })
+                            }
+                            className="rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-2.5 py-1.5 text-xs"
+                          />
+                          <input
+                            type="number"
+                            min={1}
+                            max={60}
+                            title="Camere totali"
+                            placeholder="Camere"
+                            value={st.roomsTotal}
+                            onChange={(e) =>
+                              handleUpdateRegStructure(idx, {
+                                roomsTotal: Number(e.target.value),
+                              })
+                            }
+                            className="rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-2.5 py-1.5 text-xs tabular-nums"
+                          />
+                          <input
+                            type="number"
+                            min={35}
+                            max={900}
+                            title="Tariffa camera €/notte"
+                            placeholder="€/notte"
+                            value={st.pricePerNightEur}
+                            onChange={(e) =>
+                              handleUpdateRegStructure(idx, {
+                                pricePerNightEur: Number(e.target.value),
+                              })
+                            }
+                            className="rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-2.5 py-1.5 text-xs tabular-nums"
+                          />
+                        </div>
+
+                        <input
+                          type="text"
+                          placeholder="Descrizione vetrina per Esplora & Workation (opzionale)"
+                          value={st.description}
+                          onChange={(e) =>
+                            handleUpdateRegStructure(idx, { description: e.target.value })
+                          }
+                          className="w-full rounded-lg border border-[#e4dfd5] bg-[#faf8f5] px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                    );
+                  })}
+
+                  {regCountMode === 'multi' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRegStructures((prev) => [...prev, createEmptyStructureDraft()])
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-[#2e5a27]/45 bg-white px-3 py-1.5 text-xs font-medium text-[#2e5a27] hover:bg-[#eef3ec]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Aggiungi un altro agriturismo
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <span className="text-[11px] text-[#596157]">
+                    {isFirebaseConfigured
+                      ? 'Salvataggio su Firebase Auth + tabelle Neon PostgreSQL.'
+                      : 'Registrazione locale immediata (Modalità Demo). Potrai aggiungere o modificare le strutture anche in seguito.'}
+                  </span>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="inline-flex items-center gap-2 rounded-lg bg-[#2e5a27] px-5 py-2.5 text-xs font-medium text-[#faf8f5] hover:bg-[#22441c] disabled:opacity-50"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    <span>
+                      {submitting
+                        ? 'Creazione account...'
+                        : `Registra Proprietario (${regStructures.length} ${
+                            regStructures.length === 1 ? 'struttura' : 'strutture'
+                          })`}
+                    </span>
                   </button>
                 </div>
               </form>

@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
   TotpMultiFactorGenerator,
+  createUserWithEmailAndPassword,
   firebaseAuth,
   getMultiFactorResolver,
   isFirebaseConfigured,
@@ -9,6 +10,7 @@ import {
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
+  updateProfile,
   type MultiFactorResolver,
   type TotpSecret,
   type User,
@@ -50,6 +52,11 @@ interface AuthContextValue {
   mfaPending: MfaPendingChallenge | null;
   failedAuthLogs: LocalAuthLogEntry[];
   login: (email: string, password: string) => Promise<LoginResult>;
+  registerAccount: (
+    email: string,
+    password: string,
+    fullName: string
+  ) => Promise<{ ok: boolean; message: string }>;
   verifyTotpSignIn: (code: string) => Promise<LoginResult>;
   cancelMfaChallenge: () => void;
   logout: () => Promise<void>;
@@ -226,6 +233,49 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [mfaPending, recordFailedAttempt]
   );
 
+  const registerAccount = useCallback(
+    async (
+      rawEmail: string,
+      password: string,
+      fullName: string
+    ): Promise<{ ok: boolean; message: string }> => {
+      const email = rawEmail.trim();
+      if (!firebaseAuth) {
+        return {
+          ok: false,
+          message: 'Auth Firebase non configurata in locale — registrazione salvata in modalità locale.',
+        };
+      }
+      try {
+        const cred = await createUserWithEmailAndPassword(firebaseAuth, email, password);
+        if (fullName.trim()) {
+          await updateProfile(cred.user, { displayName: fullName.trim() }).catch(() => undefined);
+        }
+        setUser(cred.user);
+        setMfaPending(null);
+        setAuthMode('firebase');
+        return { ok: true, message: 'Account Firebase creato correttamente.' };
+      } catch (error: unknown) {
+        const code =
+          typeof error === 'object' && error !== null && 'code' in error
+            ? String((error as { code: unknown }).code)
+            : '';
+        if (code === 'auth/email-already-in-use') {
+          return { ok: false, message: 'Questa email risulta già registrata. Esegui il login.' };
+        }
+        if (code === 'auth/weak-password') {
+          return { ok: false, message: 'Password troppo debole: usa almeno 8 caratteri.' };
+        }
+        return {
+          ok: false,
+          message:
+            error instanceof Error ? error.message : 'Impossibile creare l’account Firebase.',
+        };
+      }
+    },
+    []
+  );
+
   const cancelMfaChallenge = useCallback(() => {
     setMfaPending(null);
   }, []);
@@ -345,6 +395,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         mfaPending,
         failedAuthLogs,
         login,
+        registerAccount,
         verifyTotpSignIn,
         cancelMfaChallenge,
         logout,

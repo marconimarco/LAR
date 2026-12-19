@@ -32,6 +32,24 @@ function isApiKeyConfigured(key: string | undefined): key is string {
   return trimmed.length > 0 && trimmed !== 'MY_GEMINI_API_KEY';
 }
 
+const AI_RATE_LIMIT_WINDOW_MS = 60_000;
+const AI_RATE_LIMIT_MAX_REQ = 25;
+const aiRateLimitBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function checkAiRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const bucket = aiRateLimitBuckets.get(ip);
+  if (!bucket || now > bucket.resetAt) {
+    aiRateLimitBuckets.set(ip, { count: 1, resetAt: now + AI_RATE_LIMIT_WINDOW_MS });
+    return true;
+  }
+  if (bucket.count >= AI_RATE_LIMIT_MAX_REQ) {
+    return false;
+  }
+  bucket.count += 1;
+  return true;
+}
+
 async function startServer(): Promise<void> {
   const app = express();
   const httpServer = http.createServer(app);
@@ -43,10 +61,23 @@ async function startServer(): Promise<void> {
   app.use(express.json({ limit: '4mb' }));
 
   app.post('/api/ai', async (req: Request, res: Response) => {
+    const clientIp = req.ip || 'unknown';
+    if (!checkAiRateLimit(clientIp)) {
+      res.status(429).json({
+        ok: false,
+        configured: isApiKeyConfigured(process.env.GEMINI_API_KEY),
+        reason: 'RATE_LIMITED',
+        message: 'Troppi tentativi ravvicinati verso /api/ai: attendi un minuto.',
+      });
+      return;
+    }
+
     const body = (req.body ?? {}) as AiRequestBody;
     const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
     const systemInstruction =
-      typeof body.systemInstruction === 'string' ? body.systemInstruction.trim() : '';
+      typeof body.systemInstruction === 'string'
+        ? body.systemInstruction.trim().slice(0, 2000)
+        : '';
     const responseMimeType =
       body.responseMimeType === 'application/json' ? 'application/json' : undefined;
     const imageBase64 =

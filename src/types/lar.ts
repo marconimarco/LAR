@@ -8,6 +8,7 @@ export interface DemoProfile {
   organization: string;
   email: string;
   structureId: string | null;
+  structureIds?: string[];
   summary: string;
 }
 
@@ -42,6 +43,7 @@ export interface Agriturismo {
   ownerName: string;
   roomsTotal: number;
   roomsOccupied: number;
+  ownerUserId?: string;
   status: AgriturismoStatus;
   annualFeeEur: number;
   feePaid: boolean;
@@ -324,16 +326,38 @@ export interface InstitutionalGuestRecord {
   gender: 'M' | 'F';
   birthDate: string;
   birthPlace: string;
+  birthMunicipalityCode?: string;
+  birthProvinceCode?: string;
+  birthCountryCode?: string;
   residence?: string;
   citizenship: string;
-  documentType: 'IDENT' | 'PASSP' | 'PATEN';
+  citizenshipCode?: string;
+  documentType: string;
   documentNumber: string;
   issuingAuthority: string;
+  issuingPlaceCode?: string;
   arrivalDate: string;
   nightsCount: number;
-  guestKindCode: '16' | '17' | '18';
+  guestKindCode: '16' | '17' | '18' | '19' | '20';
   createdAt: string;
   synced: boolean;
+}
+
+export interface InstitutionalCodeEntry {
+  code: string;
+  label: string;
+  province?: string;
+  extra?: string;
+}
+
+export interface InstitutionalCodeTables {
+  comuni: InstitutionalCodeEntry[];
+  stati: InstitutionalCodeEntry[];
+  documenti: InstitutionalCodeEntry[];
+  alloggiati: InstitutionalCodeEntry[];
+  tipiAlloggio: InstitutionalCodeEntry[];
+  importedAt?: string;
+  sourceNote?: string;
 }
 
 export type ShiftArea =
@@ -375,6 +399,7 @@ export interface AcademyCourse {
   id: string;
   topic: AcademyTopic;
   title: string;
+  targetRoles?: string[];
   durationMinutes: number;
   summary: string;
   keyPoints: string[];
@@ -405,7 +430,13 @@ export interface PrevalenceEntry {
   synced: boolean;
 }
 
-export type IsoStandardCode = 'ISO_21401' | 'ISO_22000' | 'ISO_9001';
+export type IsoStandardCode =
+  | 'ISO_21401'
+  | 'ISO_22000'
+  | 'ISO_9001'
+  | 'ISO_14001'
+  | 'ISO_22005'
+  | 'ISO_45001';
 
 export type AuditCheckStatus = 'conforme' | 'parziale' | 'non_conforme';
 
@@ -837,6 +868,7 @@ export interface LarAppState {
   adoptableProjects: AdoptableProject[];
   farmEvents: FarmEvent[];
   customAcademyCourses?: AcademyCourse[];
+  institutionalCodeTables?: InstitutionalCodeTables;
   legalLastCheckedAt?: string;
   nis2LastRuleCheckAt?: string;
   nis2RuleCheckSummary?: string;

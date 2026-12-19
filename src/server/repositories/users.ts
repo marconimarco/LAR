@@ -104,3 +104,35 @@ export async function enforceTwoFactorPolicyForRoles(
   );
   return result.rows[0] ?? null;
 }
+
+export async function promoteUserToOwner(input: {
+  firebaseUid: string;
+  email: string;
+  name: string;
+  structureId: string | null;
+}): Promise<DbUserRow> {
+  const result = await queryDb<DbUserRow>(
+    `INSERT INTO users (firebase_uid, email, name, role, structure_id)
+     VALUES ($1, $2, $3, 'member', $4)
+     ON CONFLICT (firebase_uid)
+     DO UPDATE SET
+       name = COALESCE(NULLIF(EXCLUDED.name, ''), users.name),
+       role = CASE WHEN users.role = 'admin' THEN 'admin' ELSE 'member' END,
+       structure_id = COALESCE(users.structure_id, EXCLUDED.structure_id)
+     RETURNING id, firebase_uid, role, name, structure_id, email, two_factor_enabled, two_factor_required, created_at`,
+    [input.firebaseUid, input.email, input.name, input.structureId]
+  );
+  return result.rows[0];
+}
+
+export async function setUserPrimaryStructureIfEmpty(
+  userId: string,
+  structureId: string
+): Promise<void> {
+  await queryDb(
+    `UPDATE users
+     SET structure_id = COALESCE(structure_id, $2)
+     WHERE id = $1`,
+    [userId, structureId]
+  );
+}

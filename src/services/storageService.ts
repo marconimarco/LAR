@@ -3,6 +3,7 @@ import type { DemoProfile, LarAppState, SyncQueueAction, SyncQueueItem } from '.
 
 const STATE_KEY = 'lar_smart_network_state_v2';
 const PROFILE_KEY = 'lar_active_profile_id_v1';
+const CUSTOM_PROFILE_KEY = 'lar_custom_owner_profile_v1';
 const OFFLINE_SIM_KEY = 'lar_simulated_offline_v1';
 const SYNC_TAG = 'lar-sync-queue' as const;
 
@@ -92,6 +93,7 @@ export function loadAppState(): LarAppState {
       adoptableProjects: parsed.adoptableProjects ?? INITIAL_APP_STATE.adoptableProjects,
       farmEvents: parsed.farmEvents ?? INITIAL_APP_STATE.farmEvents,
       customAcademyCourses: parsed.customAcademyCourses ?? [],
+      institutionalCodeTables: parsed.institutionalCodeTables,
       legalLastCheckedAt: parsed.legalLastCheckedAt ?? INITIAL_APP_STATE.legalLastCheckedAt,
       nis2LastRuleCheckAt: parsed.nis2LastRuleCheckAt ?? INITIAL_APP_STATE.nis2LastRuleCheckAt,
       nis2RuleCheckSummary: parsed.nis2RuleCheckSummary ?? INITIAL_APP_STATE.nis2RuleCheckSummary,
@@ -114,7 +116,14 @@ export function saveAppState(state: LarAppState): void {
 
 export function loadActiveProfile(): DemoProfile {
   try {
+    const customRaw = window.localStorage.getItem(CUSTOM_PROFILE_KEY);
     const savedId = window.localStorage.getItem(PROFILE_KEY);
+    if (customRaw) {
+      const custom = JSON.parse(customRaw) as DemoProfile;
+      if (custom && custom.id && (!savedId || savedId === custom.id)) {
+        return custom;
+      }
+    }
     if (savedId) {
       const found = DEMO_PROFILES.find((p) => p.id === savedId);
       if (found) return found;
@@ -128,6 +137,19 @@ export function loadActiveProfile(): DemoProfile {
 export function saveActiveProfile(profileId: string): void {
   try {
     window.localStorage.setItem(PROFILE_KEY, profileId);
+  } catch {
+    // Ignora errori storage
+  }
+}
+
+export function saveCustomOwnerProfile(profile: DemoProfile | null): void {
+  try {
+    if (!profile) {
+      window.localStorage.removeItem(CUSTOM_PROFILE_KEY);
+    } else {
+      window.localStorage.setItem(CUSTOM_PROFILE_KEY, JSON.stringify(profile));
+      window.localStorage.setItem(PROFILE_KEY, profile.id);
+    }
   } catch {
     // Ignora errori storage
   }

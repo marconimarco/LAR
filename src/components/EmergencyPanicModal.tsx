@@ -111,7 +111,7 @@ const SCENARIOS: ScenarioConfig[] = [
     id: 'incendio_fumo',
     label: 'Incendio / Fumo Cucina o Bosco',
     subtitle: 'Focolai in cucina ristorante, canna fumaria, fienile, sterpaglie o vigneto',
-    targetRoute: '/mezzimanutenzioni',
+    targetRoute: '/attrezzature-manutenzioni',
     targetLabel: 'Apri Impianti & Estintori',
     steps: [
       {
@@ -177,7 +177,7 @@ const SCENARIOS: ScenarioConfig[] = [
     id: 'infortunio_agricolo',
     label: 'Infortunio Campagna / Mezzo',
     subtitle: 'Incidente con trattore/attrezzatura in cantina, caduta o puntura in apiario',
-    targetRoute: '/mezzimanutenzioni',
+    targetRoute: '/attrezzature-manutenzioni',
     targetLabel: 'Apri Registro Mezzi',
     steps: [
       {
